@@ -1,0 +1,389 @@
+/* Trip — PWA traveling: countdown, cuaca per kota, centang lokasi, rekap + peta.
+   Semua data tersimpan di iPhone (localStorage). Cuaca dari Open-Meteo (gratis, tanpa API key). */
+'use strict';
+
+// ---------- Data ----------
+const KEY = 'trip-app-v1';
+const uid = () => Math.random().toString(36).slice(2, 10);
+const SEED = () => ({ trips: [], extra: [], quote: 0, seenMilestones: {} });
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)) || SEED(); } catch { S = SEED(); }
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+save();
+
+// ---------- Dates ----------
+const DAY = 86400000;
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const today0 = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / DAY);
+const fmt = (s, o = { day: 'numeric', month: 'short' }) => parse(s).toLocaleDateString('id-ID', o);
+const range = (a, b) => fmt(a) + ' – ' + fmt(b, { day: 'numeric', month: 'short', year: 'numeric' });
+const startMs = t => { const d = parse(t.start); if (t.time) { const [h, m] = t.time.split(':').map(Number); d.setHours(h, m); } return d.getTime(); };
+const phaseOf = t => { const td = iso(today0()); return td < t.start ? 'before' : td > t.end ? 'after' : 'during'; };
+const upcoming = () => S.trips.filter(t => phaseOf(t) !== 'after').sort((a, b) => a.start.localeCompare(b.start));
+const finished = () => S.trips.filter(t => phaseOf(t) === 'after').sort((a, b) => b.start.localeCompare(a.start));
+
+// ---------- Weather ----------
+const WX_KEY = 'trip-wx-v1';
+let WX; try { WX = JSON.parse(localStorage.getItem(WX_KEY)) || {}; } catch { WX = {}; }
+const saveWx = () => { try { localStorage.setItem(WX_KEY, JSON.stringify(WX)); } catch { WX = {}; } };
+const kindOf = c => c == null ? 'cloud' : c <= 1 ? 'clear' : c === 2 ? 'partly' : c === 3 ? 'cloud' : c <= 48 ? 'fog' : c <= 57 ? 'drizzle' : c <= 67 || (c >= 80 && c <= 82) ? 'rain' : c <= 77 || c === 85 || c === 86 ? 'snow' : 'storm';
+const WORD = { clear: 'Cerah', partly: 'Cerah berawan', cloud: 'Berawan', fog: 'Berkabut', drizzle: 'Gerimis', rain: 'Hujan', snow: 'Salju', storm: 'Badai petir' };
+const k2 = (lat, lon) => lat.toFixed(2) + ',' + lon.toFixed(2);
+
+async function forecast(lat, lon) {
+  const key = 'f' + k2(lat, lon), c = WX[key];
+  if (c && Date.now() - c.at < 3 * 3600e3) return c.data;
+  const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
+    '&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=16';
+  try {
+    const r = await fetch(u); if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    WX[key] = { at: Date.now(), data: j }; saveWx(); return j;
+  } catch (e) { return c ? c.data : null; }
+}
+// "Cuaca biasanya": rata-rata 5 tahun terakhir untuk rentang tanggal yang sama.
+async function climate(lat, lon, from, to) {
+  const key = 'c' + k2(lat, lon) + from.slice(5) + to.slice(5), c = WX[key];
+  if (c) return c.data;
+  const y0 = new Date().getFullYear(), his = [], los = [], wet = [];
+  const span = Math.min(daysBetween(from, to), 14);
+  await Promise.all([1, 2, 3, 4, 5].map(async back => {
+    const a = parse(from); a.setFullYear(a.getFullYear() - back - (a.getFullYear() > y0 ? 1 : 0));
+    const b = new Date(a.getTime() + span * DAY);
+    const u = 'https://archive-api.open-meteo.com/v1/archive?latitude=' + lat + '&longitude=' + lon + '&start_date=' + iso(a) + '&end_date=' + iso(b) +
+      '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto';
+    try {
+      const j = await (await fetch(u)).json();
+      (j.daily?.temperature_2m_max || []).forEach((v, i) => { if (v != null) { his.push(v); los.push(j.daily.temperature_2m_min[i]); wet.push(j.daily.precipitation_sum[i] > 1 ? 1 : 0); } });
+    } catch (e) { /* lewati tahun ini */ }
+  }));
+  if (!his.length) return null;
+  const avg = a => a.reduce((s, v) => s + v, 0) / a.length;
+  const data = { hi: avg(his), lo: avg(los), rain: Math.round(avg(wet) * 100) };
+  WX[key] = { at: Date.now(), data }; saveWx(); return data;
+}
+// Cuaca untuk satu tanggal: ramalan (<=16 hari) atau null.
+function dayWx(f, date) {
+  if (!f || !f.daily) return null;
+  const i = f.daily.time.indexOf(date); if (i < 0) return null;
+  return { kind: kindOf(f.daily.weather_code[i]), hi: f.daily.temperature_2m_max[i], lo: f.daily.temperature_2m_min[i], pop: f.daily.precipitation_probability_max?.[i], rough: i > 10 };
+}
+
+// ---------- Icons ----------
+const ICON = {
+  clear: '<g stroke="#F59F00" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g><circle cx="12" cy="12" r="5" fill="#FFC53D"/>',
+  partly: '<circle cx="9" cy="8" r="4.5" fill="#FFC53D"/><path d="M8 20a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 18 11.5a4.25 4.25 0 0 1-.5 8.5H8z" fill="#F1F3F5" stroke="#8A96A3" stroke-width="1.2"/>',
+  cloud: '<path d="M7 19a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.5a4.75 4.75 0 0 1-.5 9.5H7z" fill="#E9EDF2" stroke="#8A96A3" stroke-width="1.2"/>',
+  fog: '<path d="M7 13a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 4.5a4.25 4.25 0 0 1-.5 8.5H7z" fill="#E9EDF2" stroke="#8A96A3" stroke-width="1.2"/><path d="M4 17h14M6 20.5h14" stroke="#8A96A3" stroke-width="2" stroke-linecap="round"/>',
+  drizzle: '<path d="M7 15a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 6.5a4.25 4.25 0 0 1-.5 8.5H7z" fill="#D0EBFF" stroke="#4D7FB0" stroke-width="1.2"/><path d="M8 18l-.5 1.5M12 19l-.5 1.5M16 18l-.5 1.5" stroke="#339AF0" stroke-width="2" stroke-linecap="round"/>',
+  rain: '<path d="M7 15a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 6.5a4.25 4.25 0 0 1-.5 8.5H7z" fill="#CFE3F7" stroke="#4D7FB0" stroke-width="1.2"/><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3" stroke="#339AF0" stroke-width="2" stroke-linecap="round"/>',
+  snow: '<path d="M7 15a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 6.5a4.25 4.25 0 0 1-.5 8.5H7z" fill="#F1F3F5" stroke="#8A96A3" stroke-width="1.2"/><g fill="#74C0FC"><circle cx="8" cy="19" r="1.3"/><circle cx="12" cy="21" r="1.3"/><circle cx="16" cy="19" r="1.3"/></g>',
+  storm: '<path d="M7 15a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 6.5a4.25 4.25 0 0 1-.5 8.5H7z" fill="#9AA5B1" stroke="#5F6670" stroke-width="1.2"/><path d="M13 14l-4 5h3l-1 4 4-5.5h-3l1-3.5z" fill="#FAB005"/>',
+};
+const wxIcon = (k, cls = 'wx') => '<svg class="' + cls + '" viewBox="0 0 24 24" role="img" aria-label="' + (WORD[k] || '') + '">' + (ICON[k] || ICON.cloud) + '</svg>';
+const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const SPARK = '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" style="flex:none"><path d="M12 2l2.2 6.3L20.5 10l-6.3 2.2L12 18.5l-2.2-6.3L3.5 10l6.3-1.7z" fill="#F59F00"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" fill="#FAB005"/></svg>';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const deg = v => v == null ? '–' : Math.round(v) + '°';
+
+// ---------- Kalimat penyemangat ----------
+function quotes() {
+  const out = [];
+  upcoming().forEach(t => {
+    const n = daysBetween(iso(today0()), t.start), first = t.legs[0]?.city || t.name, ph = phaseOf(t);
+    if (ph === 'during') {
+      const d = daysBetween(t.start, iso(today0())) + 1, leg = legToday(t);
+      out.push('Hari ' + d + ' di ' + (leg?.city || t.name) + '. Nikmati setiap momennya!');
+      out.push('Sudah centang tempat hari ini? Satu ketukan, kenangan tersimpan.');
+    } else if (n === 0) out.push('Hari ini berangkat ke ' + first + '! Selamat liburan!');
+    else if (n === 1) out.push('Besok berangkat! Cek paspor, tiket, dan charger.');
+    else if (n <= 7) { out.push(n + ' hari lagi ke ' + first + '! Waktunya cicil packing.'); out.push('Cuti sudah di tangan, tinggal hitung hari. Semangat!'); }
+    else if (n <= 30) { out.push(t.name + ' ' + n + ' hari lagi. Mulai susun itinerary, yuk.'); out.push('Bayangkan jalan-jalan di ' + first + ' sebentar lagi.'); }
+    else out.push(t.name + ' masih ' + n + ' hari. Mulai nabung buat jajan, yuk.');
+  });
+  if (!out.length) out.push('Belum ada trip berikutnya. Ke mana kita pergi selanjutnya?');
+  return out;
+}
+const legToday = t => { const td = iso(today0()); return t.legs.find(l => td >= l.from && td < l.to) || (td === t.end ? t.legs.at(-1) : null); };
+function tipFor(w, city) {
+  if (!w) return null;
+  if (w.lo != null && w.lo <= 3) return city + ' bisa ' + deg(w.lo) + 'C. Bawa jaket tebal!';
+  if (w.kind === 'rain' || w.kind === 'storm' || w.kind === 'drizzle' || (w.pop ?? w.rain) >= 60) return 'Peluang hujan tinggi. Selipkan payung lipat!';
+  if (w.hi >= 31) return 'Panas! Jangan lupa sunscreen dan topi.';
+  if (w.kind === 'clear') return 'Cerah, pas buat foto-foto!';
+  return null;
+}
+
+// ---------- Render helpers ----------
+const $app = document.getElementById('app');
+let timer = null;
+const set = html => { $app.innerHTML = html; window.scrollTo(0, 0); };
+function tabs(name) { document.querySelectorAll('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === name)); }
+function parts(ms) { let s = Math.max(0, Math.floor(ms / 1000)); const d = Math.floor(s / 86400); s -= d * 86400; const h = Math.floor(s / 3600); s -= h * 3600; const m = Math.floor(s / 60); return [d, h, m, s - m * 60]; }
+const p2 = n => String(n).padStart(2, '0');
+function tick() {
+  document.querySelectorAll('[data-count]').forEach(el => {
+    const [d, h, m, s] = parts(+el.dataset.count - Date.now());
+    el.querySelectorAll('b').forEach((b, i) => { b.textContent = p2([d, h, m, s][i]); });
+  });
+}
+function planeSvg(pct, light) {
+  const x = 16 + (284 * pct);
+  const c1 = light ? '#96F2D7' : '#A61E4D', c2 = light ? '#3F8892' : '#E9B6C8', pl = light ? '#FFFFFF' : '#1B1F24';
+  return '<svg class="path" viewBox="0 0 318 26" preserveAspectRatio="none" role="img" aria-label="Penantian ' + Math.round(pct * 100) + ' persen selesai">' +
+    '<circle cx="8" cy="13" r="5" fill="' + c1 + '"/><path d="M16 13H300" stroke="' + c2 + '" stroke-width="2" stroke-dasharray="5 5"/><path d="M16 13H' + x + '" stroke="' + c1 + '" stroke-width="2.5"/>' +
+    '<path transform="translate(' + (x - 252) + ' 0)" d="M248 13l-9-7h4l8 5.5h9a2 2 0 0 1 0 3h-9l-8 5.5h-4z" fill="' + pl + '"/>' +
+    '<path d="M306 4v18" stroke="' + pl + '" stroke-width="2"/><path d="M306 4h10l-3 4 3 4h-10z" fill="#FF8787"/></svg>';
+}
+function confetti() {
+  const box = document.createElement('div'); box.className = 'confetti';
+  const cols = ['#FFD43B', '#FF8787', '#96F2D7', '#74C0FC', '#B197FC'];
+  for (let i = 0; i < 60; i++) { const e = document.createElement('i'); e.style.left = Math.random() * 100 + 'vw'; e.style.background = cols[i % 5]; e.style.animationDelay = Math.random() * 0.8 + 's'; box.appendChild(e); }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 3500);
+}
+function milestone(t) {
+  const n = daysBetween(iso(today0()), t.start), marks = [30, 7, 1, 0];
+  if (!marks.includes(n)) return;
+  const key = t.id + ':' + n; if (S.seenMilestones[key]) return;
+  S.seenMilestones[key] = 1; save(); setTimeout(confetti, 300);
+}
+
+// ---------- Screens ----------
+async function home() {
+  tabs('trip');
+  const list = upcoming().slice(0, 2), qs = quotes(), qi = S.quote % qs.length;
+  const now = new Date();
+  set(`
+  <div class="between" style="align-items:flex-end">
+    <div><p class="small muted" style="font-weight:600">${now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short' })}</p><h1>Trip berikutnya</h1></div>
+    <a class="iconbtn" href="#/edit/new" aria-label="Tambah trip"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a>
+  </div>
+  <div class="stack" style="margin-top:14px">
+    <button class="quote" id="q">${SPARK}<div><b>${esc(qs[qi])}</b><span>Ketuk untuk kalimat lain · ${qi + 1}/${qs.length}</span></div></button>
+    ${list.length ? list.map((t, i) => tripCard(t, i)).join('') : `<div class="card empty"><h3>Belum ada trip</h3><p class="muted small" style="margin:6px 0 14px">Tambahkan trip pertama dan mulai hitung mundur.</p><a class="btn" href="#/edit/new">+ Tambah trip</a></div>`}
+    ${upcoming().length > 2 ? `<p class="note">${upcoming().length - 2} trip lain tersimpan. Beranda menampilkan 2 trip terdekat.</p>` : ''}
+  </div>`);
+  document.getElementById('q').onclick = () => { S.quote++; save(); home(); };
+  list.forEach(milestone);
+  tick(); clearInterval(timer); timer = setInterval(tick, 1000);
+  // Cuaca untuk kartu
+  for (const t of list) {
+    const leg = legToday(t) || t.legs[0], el = document.getElementById('wx-' + t.id);
+    if (!leg || !el) continue;
+    const date = phaseOf(t) === 'during' ? iso(today0()) : leg.from;
+    const f = await forecast(leg.lat, leg.lon), w = dayWx(f, date);
+    if (w) el.innerHTML = wxIcon(w.kind) + `<div class="grow"><p style="font-weight:600">${esc(leg.city)} ${fmt(date)} · ${deg(w.hi)}/${deg(w.lo)}</p><p class="small sub">${WORD[w.kind]}${w.pop != null ? ' · hujan ' + w.pop + '%' : ''}. ${esc(tipFor(w, leg.city) || 'Siap-siap liburan!')}</p></div>`;
+    else {
+      const c = await climate(leg.lat, leg.lon, leg.from, leg.to);
+      el.innerHTML = c ? wxIcon(c.rain >= 50 ? 'rain' : 'partly') + `<div class="grow"><p style="font-weight:600">${esc(leg.city)} · biasanya ${deg(c.hi)}/${deg(c.lo)}</p><p class="small sub">Rata-rata 5 tahun, hari hujan ${c.rain}%. ${esc(tipFor(c, leg.city) || '')}</p></div>`
+        : `<p class="small sub">Cuaca belum tersedia (offline?).</p>`;
+    }
+  }
+}
+function tripCard(t, i) {
+  const ph = phaseOf(t), n = daysBetween(iso(today0()), t.start), cls = 't' + (i % 2), light = i % 2 === 0;
+  const created = t.created || t.start, total = Math.max(1, (startMs(t) - parse(created).getTime()) / DAY + 30);
+  const pct = ph === 'before' ? Math.min(0.97, Math.max(0.03, 1 - n / total)) : 1;
+  const badge = ph === 'during' ? 'Sedang jalan!' : n <= 1 ? (n === 0 ? 'Hari H!' : 'Besok!') : n <= 7 ? 'H-' + n : n <= 30 ? 'H-' + n : '';
+  const head = `<div class="between"><div><p class="eyebrow">Trip ${i + 1}${t.legs.length ? ' · ' + t.legs.length + ' kota' : ''}</p><h2 style="margin-top:3px">${esc(t.name)}</h2><p class="small sub" style="margin-top:1px">${range(t.start, t.end)}</p></div>${badge ? `<span class="badge">${badge}</span>` : ''}</div>`;
+  const body = ph === 'during'
+    ? `<p class="big">Hari ${daysBetween(t.start, iso(today0())) + 1} dari ${daysBetween(t.start, t.end) + 1}</p>`
+    : `<div class="tiles" data-count="${startMs(t)}">${['hari', 'jam', 'menit', 'detik'].map(l => `<div class="tile"><b>00</b><span>${l}</span></div>`).join('')}</div>${planeSvg(pct, light)}`;
+  return `<a class="trip ${cls}" href="#/trip/${t.id}">${head}${body}<div class="wxbox" id="wx-${t.id}"><p class="small sub">Memuat cuaca…</p></div></a>`;
+}
+
+async function tripView(id) {
+  tabs('trip');
+  const t = S.trips.find(x => x.id === id); if (!t) return go('#/');
+  const ph = phaseOf(t), n = daysBetween(iso(today0()), t.start);
+  set(`
+  <div class="between" style="align-items:center"><a class="iconbtn" href="#/" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a><a class="btn ghost" href="#/edit/${t.id}">Edit</a></div>
+  <h1 style="margin-top:14px">${esc(t.name)}</h1>
+  <p class="muted" style="margin-top:4px">${range(t.start, t.end)} · ${daysBetween(t.start, t.end) + 1} hari${ph === 'before' ? ` · <b style="color:var(--accent)">${n} hari lagi</b>` : ''}</p>
+  <div class="stack" style="margin-top:16px">
+    ${t.legs.map((l, i) => legCard(t, l, i)).join('') || '<div class="card muted">Belum ada kota. Tap Edit untuk menambah.</div>'}
+    <p class="note">Kotak garis putus = ramalan 11–16 hari, akurasi rendah. Lebih dari 16 hari: rata-rata 5 tahun terakhir.</p>
+    ${ph !== 'before' ? `<a class="btn" href="#/rekap/${t.id}">Lihat rekap &amp; peta</a>` : ''}
+  </div>`);
+  bindChecks(t, () => tripView(id));
+  document.querySelectorAll('[data-addplace]').forEach(b => b.onclick = () => {
+    const name = prompt('Nama tempat (misalnya: Danau Erhai)'); if (!name) return;
+    const l = t.legs.find(x => x.id === b.dataset.addplace); l.places.push({ id: uid(), name: name.trim(), done: false }); save(); tripView(id);
+  });
+  for (const l of t.legs) {
+    const el = document.getElementById('days-' + l.id); if (!el) continue;
+    const f = await forecast(l.lat, l.lon), cells = [];
+    for (let d = parse(l.from); iso(d) <= l.to && cells.length < 14; d = new Date(d.getTime() + DAY)) { const w = dayWx(f, iso(d)); if (w) cells.push([iso(d), w]); }
+    if (cells.length) el.innerHTML = '<div class="days">' + cells.map(([d, w]) => `<div class="day${w.rough ? ' rough' : ''}"><span class="muted">${fmt(d, { weekday: 'short', day: 'numeric' })}</span>${wxIcon(w.kind, 'wx s')}<b>${deg(w.hi)} <span class="muted" style="font-weight:500">${deg(w.lo)}</span></b>${w.pop != null ? `<span style="color:var(--check);font-weight:600">${w.pop}%</span>` : ''}</div>`).join('') + '</div>';
+    else { const c = await climate(l.lat, l.lon, l.from, l.to); el.innerHTML = c ? `<div class="row">${wxIcon(c.rain >= 50 ? 'rain' : 'partly', 'wx s')}<p class="small"><b>Biasanya ${deg(c.hi)}/${deg(c.lo)}</b> · hari hujan ${c.rain}% <span class="muted">(rata-rata 5 tahun)</span></p></div>` : '<p class="small muted">Cuaca belum tersedia.</p>'; }
+  }
+}
+function legCard(t, l, i) {
+  return `<div class="card leg">
+    <div class="row"><span class="num">${i + 1}</span><div class="grow"><h3>${esc(l.city)}</h3><p class="small muted">${fmt(l.from, { weekday: 'short', day: 'numeric', month: 'short' })} – ${fmt(l.to, { weekday: 'short', day: 'numeric', month: 'short' })} · ${daysBetween(l.from, l.to)} malam</p></div>
+    <button class="check${l.done ? ' on' : ''}" data-leg="${l.id}" aria-label="${l.done ? 'Sudah' : 'Tandai'} ${esc(l.city)} dikunjungi">${l.done ? CHECK : ''}</button></div>
+    <div id="days-${l.id}"><p class="small muted">Memuat cuaca…</p></div>
+    <div>${l.places.map(p => `<div class="place${p.done ? ' done' : ''}"><span>${esc(p.name)}</span><button class="check sm${p.done ? ' on' : ''}" data-place="${p.id}" data-of="${l.id}" aria-label="${p.done ? 'Sudah' : 'Tandai'} ${esc(p.name)}">${p.done ? CHECK : ''}</button></div>`).join('')}
+    <div class="place"><button class="btn ghost" style="padding:0;min-height:40px" data-addplace="${l.id}">+ Tambah tempat</button></div></div>
+  </div>`;
+}
+// Centang: simpan waktu dan, kalau diizinkan, lokasi GPS saat itu untuk pin peta.
+function bindChecks(t, rerender) {
+  const here = () => new Promise(res => { if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lon: p.coords.longitude }), () => res(null), { timeout: 6000, maximumAge: 300000 }); });
+  document.querySelectorAll('[data-leg]').forEach(b => b.onclick = () => { const l = t.legs.find(x => x.id === b.dataset.leg); l.done = !l.done; l.doneAt = l.done ? Date.now() : null; save(); if (l.done) confetti(); rerender(); });
+  document.querySelectorAll('[data-place]').forEach(b => b.onclick = async () => {
+    const l = t.legs.find(x => x.id === b.dataset.of), p = l.places.find(x => x.id === b.dataset.place);
+    p.done = !p.done; p.doneAt = p.done ? Date.now() : null;
+    if (p.done && phaseOf(t) === 'during') { const g = await here(); if (g) { p.lat = g.lat; p.lon = g.lon; } }
+    save(); rerender();
+  });
+}
+
+function editView(id) {
+  tabs('trip');
+  const isNew = id === 'new', t = isNew ? { id: uid(), name: '', start: iso(new Date(Date.now() + 30 * DAY)), end: iso(new Date(Date.now() + 35 * DAY)), time: '', legs: [], created: iso(today0()) } : JSON.parse(JSON.stringify(S.trips.find(x => x.id === id)));
+  const draw = () => {
+    set(`
+    <div class="between" style="align-items:center"><a class="iconbtn" href="${isNew ? '#/' : '#/trip/' + t.id}" aria-label="Batal"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></a><button class="btn" id="save">Simpan</button></div>
+    <h1 style="margin-top:14px">${isNew ? 'Trip baru' : 'Edit trip'}</h1>
+    <div class="stack" style="margin-top:16px">
+      <div class="card stack">
+        <div><label for="nm">Nama trip</label><input id="nm" value="${esc(t.name)}" placeholder="Contoh: Jepang musim semi"></div>
+        <div class="two"><div><label for="st">Berangkat</label><input id="st" type="date" value="${t.start}"></div><div><label for="en">Pulang</label><input id="en" type="date" value="${t.end}"></div></div>
+        <div><label for="tm">Jam berangkat (opsional, untuk countdown)</label><input id="tm" type="time" value="${t.time || ''}"></div>
+      </div>
+      <h3>Kota</h3>
+      ${t.legs.map((l, i) => `<div class="card stack"><div class="between"><b>${i + 1}. ${esc(l.city)}</b><button class="btn danger" style="min-height:32px;padding:0 10px" data-del="${l.id}">Hapus</button></div>
+        <div class="two"><div><label>Masuk</label><input type="date" data-from="${l.id}" value="${l.from}"></div><div><label>Keluar</label><input type="date" data-to="${l.id}" value="${l.to}"></div></div></div>`).join('')}
+      <div class="card"><label for="cs">Tambah kota</label><input id="cs" placeholder="Ketik nama kota, misalnya Kyoto" autocomplete="off"><div class="results" id="res"></div></div>
+      ${isNew ? '' : '<button class="btn danger" id="deltrip">Hapus trip ini</button>'}
+    </div>`);
+    const sync = () => {
+      t.name = document.getElementById('nm').value.trim(); t.start = document.getElementById('st').value; t.end = document.getElementById('en').value; t.time = document.getElementById('tm').value;
+      document.querySelectorAll('[data-from]').forEach(e => { t.legs.find(l => l.id === e.dataset.from).from = e.value; });
+      document.querySelectorAll('[data-to]').forEach(e => { t.legs.find(l => l.id === e.dataset.to).to = e.value; });
+    };
+    document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { sync(); t.legs = t.legs.filter(l => l.id !== b.dataset.del); draw(); });
+    let q; document.getElementById('cs').oninput = e => { clearTimeout(q); const v = e.target.value.trim(); if (v.length < 2) return; q = setTimeout(async () => {
+      try {
+        const j = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=6&language=id&name=' + encodeURIComponent(v))).json();
+        const box = document.getElementById('res');
+        box.innerHTML = (j.results || []).map((r, i) => `<button data-r="${i}">${esc(r.name)}<span class="muted small"> · ${esc([r.admin1, r.country].filter(Boolean).join(', '))}</span></button>`).join('') || '<p class="small muted">Tidak ketemu. Coba ejaan lain atau nama dalam bahasa Inggris.</p>';
+        box.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
+          sync(); const r = j.results[+b.dataset.r], prev = t.legs.at(-1);
+          const from = prev ? prev.to : t.start; const to = t.end > from ? t.end : from;
+          t.legs.push({ id: uid(), city: r.name, country: r.country || '', lat: +r.latitude.toFixed(3), lon: +r.longitude.toFixed(3), from, to, done: false, places: [] }); draw();
+        });
+      } catch { document.getElementById('res').innerHTML = '<p class="small muted">Pencarian butuh internet.</p>'; }
+    }, 350); };
+    document.getElementById('save').onclick = () => {
+      sync();
+      if (!t.name) return alert('Isi nama trip dulu.');
+      if (!t.start || !t.end || t.end < t.start) return alert('Tanggal pulang harus setelah tanggal berangkat.');
+      const bad = t.legs.find(l => !l.from || !l.to || l.to < l.from || l.from < t.start || l.to > t.end);
+      if (bad) return alert('Tanggal ' + bad.city + ' harus di dalam rentang trip dan tanggal keluar setelah tanggal masuk.');
+      t.legs.sort((a, b) => a.from.localeCompare(b.from));
+      const i = S.trips.findIndex(x => x.id === t.id); if (i < 0) S.trips.push(t); else S.trips[i] = t;
+      save(); go('#/trip/' + t.id);
+    };
+    const del = document.getElementById('deltrip');
+    if (del) del.onclick = () => { if (confirm('Hapus trip ' + t.name + '? Data centang ikut hilang.')) { S.trips = S.trips.filter(x => x.id !== t.id); save(); go('#/'); } };
+  };
+  draw();
+}
+
+async function weatherView() {
+  tabs('cuaca');
+  const seen = new Set(), rows = [];
+  upcoming().forEach(t => t.legs.forEach(l => { const k = k2(l.lat, l.lon); if (!seen.has(k)) { seen.add(k); rows.push({ group: t.name, ...l }); } }));
+  S.extra.forEach(c => { const k = k2(c.lat, c.lon); if (!seen.has(k)) { seen.add(k); rows.push({ group: 'Kota lain', ...c, extra: true }); } });
+  const groups = [...new Set(rows.map(r => r.group))];
+  set(`
+  <div class="between" style="align-items:flex-end"><div><p class="small muted" style="font-weight:600">Cuaca sekarang</p><h1>Cuaca</h1></div></div>
+  <div class="stack" style="margin-top:16px">
+    ${groups.map(g => `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">${esc(g)}</p><div class="list">${rows.filter(r => r.group === g).map(r => `<div class="row" id="cw-${k2(r.lat, r.lon).replace(/[.,-]/g, '_')}"><span class="wx"></span><div class="grow"><b>${esc(r.city || r.name)}</b><p class="small muted">Memuat…</p></div>${r.extra ? `<button class="btn ghost" style="min-height:32px;padding:0 8px" data-rm="${k2(r.lat, r.lon)}" aria-label="Hapus ${esc(r.city || r.name)}">×</button>` : ''}</div>`).join('')}</div></div>`).join('') || '<div class="card muted">Belum ada kota.</div>'}
+    <div class="card"><label for="cs">Tambah kota lain</label><input id="cs" placeholder="Misalnya Jakarta" autocomplete="off"><div class="results" id="res"></div></div>
+    <p class="note">Maksimal 10 kota tambahan. Data dari Open-Meteo, diperbarui tiap 3 jam.</p>
+  </div>`);
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { S.extra = S.extra.filter(c => k2(c.lat, c.lon) !== b.dataset.rm); save(); weatherView(); });
+  let q; document.getElementById('cs').oninput = e => { clearTimeout(q); const v = e.target.value.trim(); if (v.length < 2) return; q = setTimeout(async () => {
+    try {
+      const j = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=6&language=id&name=' + encodeURIComponent(v))).json(), box = document.getElementById('res');
+      box.innerHTML = (j.results || []).map((r, i) => `<button data-r="${i}">${esc(r.name)}<span class="muted small"> · ${esc([r.admin1, r.country].filter(Boolean).join(', '))}</span></button>`).join('');
+      box.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { if (S.extra.length >= 10) return alert('Maksimal 10 kota tambahan.'); const r = j.results[+b.dataset.r]; S.extra.push({ name: r.name, lat: +r.latitude.toFixed(3), lon: +r.longitude.toFixed(3) }); save(); weatherView(); });
+    } catch { }
+  }, 350); };
+  await Promise.all(rows.map(async r => {
+    const el = document.getElementById('cw-' + k2(r.lat, r.lon).replace(/[.,-]/g, '_')); const f = await forecast(r.lat, r.lon); if (!el) return;
+    if (!f || !f.current) { el.querySelector('p').textContent = 'Belum tersedia (offline?)'; return; }
+    const k = kindOf(f.current.weather_code);
+    el.querySelector('.wx').outerHTML = wxIcon(k);
+    el.querySelector('p').textContent = WORD[k] + ' · ' + deg(f.daily.temperature_2m_max[0]) + ' / ' + deg(f.daily.temperature_2m_min[0]);
+    el.insertAdjacentHTML('beforeend', `<span class="big">${deg(f.current.temperature_2m)}</span>`);
+  }));
+}
+
+let map;
+function recapList() {
+  tabs('rekap');
+  const done = finished(), now = upcoming().filter(t => phaseOf(t) === 'during');
+  const all = [...now, ...done];
+  set(`
+  <h1>Rekap</h1>
+  <div class="stack" style="margin-top:16px">
+    ${all.length ? `<div class="list">${all.map(t => { const s = stats(t); return `<a href="#/rekap/${t.id}" class="row" style="text-decoration:none;color:inherit"><div class="grow"><b>${esc(t.name)}</b><p class="small muted">${range(t.start, t.end)} · ${s.cities}/${t.legs.length} kota · ${s.places} tempat</p></div><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5F6670" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>`; }).join('')}</div>`
+      : `<div class="card empty"><h3>Rekap muncul saat trip berjalan</h3><p class="muted small" style="margin-top:6px">Centang kota dan tempat selama perjalanan, nanti semuanya terkumpul di sini lengkap dengan peta.</p></div>`}
+    <div class="card stack"><h3>Cadangan data</h3><p class="small muted">Data hanya tersimpan di iPhone ini. Simpan cadangan sebelum ganti HP atau hapus Safari.</p>
+      <div class="two"><button class="btn ghost" id="exp">Simpan cadangan</button><label class="btn ghost" style="margin:0;color:var(--ink);font-size:15px">Pulihkan<input type="file" id="imp" accept="application/json" style="display:none"></label></div></div>
+  </div>`);
+  document.getElementById('exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); a.download = 'trip-cadangan-' + iso(today0()) + '.json'; a.click(); };
+  document.getElementById('imp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.trips)) throw 0; if (confirm('Ganti semua data dengan cadangan ini?')) { S = { ...SEED(), ...j }; save(); go('#/'); } } catch { alert('File cadangan tidak valid.'); } };
+}
+function stats(t) {
+  const cities = t.legs.filter(l => l.done).length, places = t.legs.reduce((s, l) => s + l.places.filter(p => p.done).length, 0), plan = t.legs.reduce((s, l) => s + l.places.length, 0);
+  return { cities, places, plan, days: daysBetween(t.start, t.end) + 1 };
+}
+function recap(id) {
+  tabs('rekap');
+  const t = S.trips.find(x => x.id === id); if (!t) return go('#/rekap');
+  const s = stats(t), pins = [];
+  t.legs.forEach(l => { if (l.done) pins.push({ lat: l.lat, lon: l.lon, name: l.city, big: true }); l.places.forEach(p => { if (p.done) pins.push({ lat: p.lat ?? l.lat, lon: p.lon ?? l.lon, name: p.name + ' · ' + l.city }); }); });
+  set(`
+  <div class="between" style="align-items:center"><a class="iconbtn" href="#/rekap" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a></div>
+  <p class="eyebrow muted" style="margin-top:14px">Rekap${phaseOf(t) === 'after' ? ' · selesai' : ' · berjalan'}</p><h1>${esc(t.name)}</h1><p class="muted">${range(t.start, t.end)}</p>
+  <div class="stack" style="margin-top:14px">
+    <div id="map" role="img" aria-label="Peta ${pins.length} titik yang dikunjungi"></div>
+    <div class="stats"><div><b>${s.days}</b><span class="small muted">hari</span></div><div><b>${s.cities}<span class="muted" style="font-size:16px">/${t.legs.length}</span></b><span class="small muted">kota</span></div><div><b>${s.places}${s.plan ? `<span class="muted" style="font-size:16px">/${s.plan}</span>` : ''}</b><span class="small muted">tempat dicentang</span></div></div>
+    <div class="list">${t.legs.map(l => `<div class="row"><span class="check sm${l.done ? ' on' : ''}" aria-hidden="true">${l.done ? CHECK : ''}</span><b class="grow">${esc(l.city)}</b><span class="small muted">${fmt(l.from)}–${fmt(l.to)} · ${l.places.filter(p => p.done).length}/${l.places.length} tempat</span></div>`).join('')}</div>
+    ${pins.length ? '' : '<p class="note">Peta akan terisi pin setelah kota atau tempat dicentang.</p>'}
+  </div>`);
+  if (window.L) {
+    if (map) { map.remove(); map = null; }
+    const pts = pins.length ? pins : t.legs.map(l => ({ lat: l.lat, lon: l.lon, name: l.city, ghost: true }));
+    map = L.map('map', { zoomControl: false, attributionControl: true });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+    const ll = pts.map(p => [p.lat, p.lon]);
+    if (ll.length > 1) L.polyline(t.legs.map(l => [l.lat, l.lon]), { color: '#B8400C', weight: 3, dashArray: '6 8' }).addTo(map);
+    pts.forEach(p => L.circleMarker([p.lat, p.lon], { radius: p.big ? 10 : 7, color: '#fff', weight: 3, fillColor: p.ghost ? '#ADB5BD' : p.big ? '#B8400C' : '#0B7285', fillOpacity: 1 }).bindTooltip(esc(p.name)).addTo(map));
+    if (ll.length === 1) map.setView(ll[0], 11); else if (ll.length) map.fitBounds(ll, { padding: [30, 30] }); else map.setView([0, 110], 3);
+  } else document.getElementById('map').innerHTML = '<p class="small muted" style="padding:16px">Peta butuh internet.</p>';
+}
+
+// ---------- Router ----------
+const go = h => { location.hash = h; };
+function route() {
+  clearInterval(timer);
+  const [, a, b] = location.hash.replace(/^#/, '').split('/');
+  if (a === 'trip' && b) return tripView(b);
+  if (a === 'edit' && b) return editView(b);
+  if (a === 'cuaca') return weatherView();
+  if (a === 'rekap' && b) return recap(b);
+  if (a === 'rekap') return recapList();
+  return home();
+}
+window.addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) route(); });
+route();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
