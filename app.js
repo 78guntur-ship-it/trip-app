@@ -203,6 +203,7 @@ async function tripView(id) {
   <h1 style="margin-top:14px">${esc(t.name)}</h1>
   <p class="muted" style="margin-top:4px">${range(t.start, t.end)} · ${daysBetween(t.start, t.end) + 1} hari${ph === 'before' ? ` · <b style="color:var(--accent)">${n} hari lagi</b>` : ''}</p>
   <div class="stack" style="margin-top:16px">
+    <a class="btn ghost" href="#/checklist/${t.id}">Checklist barang · ${packOf(t).items.filter(i => i.done).length}/${packOf(t).items.length} siap</a>
     ${t.legs.map((l, i) => legCard(t, l, i)).join('') || '<div class="card muted">Belum ada kota. Tap Edit untuk menambah.</div>'}
     <p class="note">Kotak garis putus = ramalan 11–16 hari, akurasi rendah. Lebih dari 16 hari: rata-rata 5 tahun terakhir.</p>
     ${ph !== 'before' ? `<a class="btn" href="#/rekap/${t.id}">Lihat rekap &amp; peta</a>` : ''}
@@ -371,6 +372,118 @@ function recap(id) {
   } else document.getElementById('map').innerHTML = '<p class="small muted" style="padding:16px">Peta butuh internet.</p>';
 }
 
+// ---------- Checklist barang ----------
+// Tersimpan per trip di t.pack. legs dan dates kosong = berlaku untuk seluruh kota dan tanggal.
+const PACK_START = [['Obat', []], ['Gadget charge', ['charger head', 'usb cable', 'usb A cable', 'cable jam tangan']], ['Gadget foto', ['HDD']]];
+const newItem = (typeId, name) => ({ id: uid(), typeId, name, note: '', legs: [], dates: [], done: false, doneAt: null, undoneAt: null });
+function packOf(t) {
+  if (!t.pack) {
+    t.pack = { types: [], items: [] };
+    PACK_START.forEach(([name, items]) => { const id = uid(); t.pack.types.push({ id, name }); items.forEach(n => t.pack.items.push(newItem(id, n))); });
+    save();
+  }
+  return t.pack;
+}
+const tripDates = t => { const out = []; for (let d = parse(t.start); iso(d) <= t.end && out.length < 120; d.setDate(d.getDate() + 1)) out.push(iso(d)); return out; };
+const legName = (t, l) => l.city + (t.legs.filter(x => x.city === l.city).length > 1 ? ' (' + fmt(l.from) + ' – ' + fmt(l.to) + ')' : '');
+// Tag ke kota yang sudah dihapus atau tanggal di luar trip diabaikan.
+const tagsOf = (t, it) => ({ legs: t.legs.filter(l => it.legs.includes(l.id)), dates: it.dates.filter(d => d >= t.start && d <= t.end).sort() });
+function tagText(t, it) { const g = tagsOf(t, it); return g.legs.length || g.dates.length ? [...g.legs.map(l => legName(t, l)), ...g.dates.map(d => fmt(d))].join(', ') : 'Semua kota dan tanggal'; }
+function packMatch(t, it, f) {
+  const g = tagsOf(t, it); if (!f || (!g.legs.length && !g.dates.length)) return true;
+  const v = f.slice(2), inLeg = (l, d) => d >= l.from && d <= l.to;
+  if (f[0] === 'k') { const l = t.legs.find(x => x.id === v); return !l || g.legs.includes(l) || g.dates.some(d => inLeg(l, d)); }
+  return g.dates.includes(v) || g.legs.some(l => inLeg(l, v));
+}
+const stamp = ms => new Date(ms).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const packUi = { filter: {}, drafts: {} };
+const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>';
+
+function packView(id) {
+  tabs('checklist');
+  const trips = [...upcoming(), ...finished()], t = trips.find(x => x.id === id) || trips[0];
+  if (!t) return set('<h1>Checklist</h1><div class="card empty" style="margin-top:16px"><h3>Belum ada trip</h3><p class="muted small" style="margin:6px 0 14px">Checklist mengikuti kota dan tanggal trip.</p><a class="btn" href="#/edit/new">+ Tambah trip</a></div>');
+  const pack = packOf(t), dates = tripDates(t);
+  let f = packUi.filter[t.id] || '';
+  if (f && !(f[0] === 'k' ? t.legs.some(l => l.id === f.slice(2)) : dates.includes(f.slice(2)))) f = '';
+  const draw = focusId => {
+    const y = window.scrollY, shown = pack.items.filter(i => packMatch(t, i, f)), done = shown.filter(i => i.done).length;
+    const opt = (v, label) => `<option value="${esc(v)}"${v === f ? ' selected' : ''}>${esc(label)}</option>`;
+    set(`
+    <p class="small muted" style="font-weight:600">${esc(t.name)}</p><h1>Checklist</h1>
+    <div class="stack" style="margin-top:14px">
+      ${trips.length > 1 ? `<div><label for="ptrip">Trip</label><select id="ptrip">${trips.map(x => `<option value="${esc(x.id)}"${x === t ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+      <div class="card packsum"><p><b class="big">${done}/${shown.length}</b> <span class="muted">barang siap</span></p><div class="bar"><i style="width:${shown.length ? done / shown.length * 100 : 0}%"></i></div></div>
+      <div><label for="pfil">Tampilkan barang untuk</label><select id="pfil">${opt('', 'Semua kota dan tanggal')}
+        ${t.legs.length ? `<optgroup label="Kota">${t.legs.map(l => opt('k:' + l.id, legName(t, l))).join('')}</optgroup>` : ''}
+        <optgroup label="Tanggal">${dates.map(d => opt('d:' + d, fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }))).join('')}</optgroup></select></div>
+      ${pack.types.map(ty => { const its = shown.filter(i => i.typeId === ty.id); return `<section class="card pack">
+        <div class="between" style="align-items:center"><h3 class="grow">${esc(ty.name)}</h3><span class="small muted">${its.filter(i => i.done).length}/${its.length}</span><button class="more" data-ptype="${ty.id}" aria-label="Ubah tipe ${esc(ty.name)}">${DOTS}</button></div>
+        ${its.map(i => `<div class="item${i.done ? ' done' : ''}">
+          <button class="tick" role="checkbox" aria-checked="${i.done}" data-pdone="${i.id}" aria-label="${esc(i.name)}"><span class="check sm${i.done ? ' on' : ''}">${i.done ? CHECK : ''}</span></button>
+          <span class="nm">${esc(i.name)}</span>
+          <textarea rows="1" maxlength="500" data-pnote="${i.id}" placeholder="Keterangan" aria-label="Keterangan ${esc(i.name)}">${esc(i.note)}</textarea>
+          <button class="more" data-pedit="${i.id}" aria-label="Ubah ${esc(i.name)}">${DOTS}</button>
+          <div class="meta"><button data-pedit="${i.id}" aria-label="Ubah tag ${esc(i.name)}">${esc(tagText(t, i))}</button>${i.done && i.doneAt ? `<span>Dicentang ${stamp(i.doneAt)}</span>` : !i.done && i.undoneAt ? `<span>Centang dihapus ${stamp(i.undoneAt)}</span>` : ''}</div>
+        </div>`).join('')}
+        <form class="padd" data-padd="${ty.id}"><input id="add-${ty.id}" maxlength="120" autocomplete="off" placeholder="Barang baru" aria-label="Tambah barang ke ${esc(ty.name)}" value="${esc(packUi.drafts[ty.id] || '')}"><button class="btn">+ Tambah</button></form>
+      </section>`; }).join('')}
+      <button class="btn line" id="ptnew">+ Tipe barang</button>
+    </div>`);
+    window.scrollTo(0, y);
+    const all = (s, fn) => $app.querySelectorAll(s).forEach(fn), item = i => pack.items.find(x => x.id === i);
+    const sel = document.getElementById('ptrip'); if (sel) sel.onchange = () => go('#/checklist/' + sel.value);
+    document.getElementById('pfil').onchange = e => { f = packUi.filter[t.id] = e.target.value; draw(); };
+    all('[data-pdone]', b => b.onclick = () => { const i = item(b.dataset.pdone); i.done = !i.done; i[i.done ? 'doneAt' : 'undoneAt'] = Date.now(); save(); draw(); });
+    const fit = n => { n.style.height = 'auto'; n.style.height = n.scrollHeight + 2 + 'px'; };
+    all('[data-pnote]', n => { fit(n); n.oninput = () => { item(n.dataset.pnote).note = n.value; save(); fit(n); }; });
+    all('[data-pedit]', b => b.onclick = () => packItemSheet(t, item(b.dataset.pedit), draw));
+    all('[data-ptype]', b => b.onclick = () => packTypeSheet(t, pack.types.find(x => x.id === b.dataset.ptype), draw));
+    all('[data-padd]', fm => {
+      const id = fm.dataset.padd, inp = fm.querySelector('input'); inp.oninput = () => { packUi.drafts[id] = inp.value; };
+      fm.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (!v) return inp.focus(); pack.items.push(newItem(id, v)); delete packUi.drafts[id]; save(); draw('add-' + id); };
+    });
+    document.getElementById('ptnew').onclick = () => packTypeSheet(t, null, draw);
+    if (focusId) document.getElementById(focusId)?.focus();
+  };
+  draw();
+}
+function sheet(html, onSave) {
+  const d = document.createElement('dialog'); d.className = 'sheet';
+  d.innerHTML = `<form class="stack">${html}<div class="two"><button type="button" class="btn cancel" data-x>Batal</button><button class="btn">Simpan</button></div></form>`;
+  document.body.appendChild(d); d.onclose = () => d.remove(); d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('form').onsubmit = e => { e.preventDefault(); if (onSave(d) !== false) d.close(); };
+  d.showModal(); return d;
+}
+function packItemSheet(t, it, draw) {
+  const pack = t.pack, g = tagsOf(t, it); let legs = g.legs.map(l => l.id), dates = [...g.dates];
+  const chip = (k, v, a, b) => `<button type="button" data-${k}="${esc(v)}">${esc(a)}<small>${esc(b)}</small></button>`;
+  const d = sheet(`<h2>Ubah barang</h2>
+    <div><label for="pn">Nama</label><input id="pn" maxlength="120" autocomplete="off" value="${esc(it.name)}"></div>
+    <div><label for="pt">Tipe barang</label><select id="pt">${pack.types.map(x => `<option value="${x.id}"${x.id === it.typeId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    <div><label>Dibawa untuk</label><div class="chips"><button type="button" data-all>Semua kota dan tanggal</button></div></div>
+    ${t.legs.length ? `<div><label>Kota</label><div class="chips">${t.legs.map(l => chip('l', l.id, l.city, fmt(l.from) + ' – ' + fmt(l.to))).join('')}</div></div>` : ''}
+    <div><label>Tanggal</label><div class="chips">${tripDates(t).map(x => chip('d', x, fmt(x), fmt(x, { weekday: 'short' }))).join('')}</div></div>
+    <button type="button" class="btn danger" data-rm>Hapus barang</button>`, box => {
+    const name = box.querySelector('#pn').value.trim(); if (!name) return false;
+    Object.assign(it, { name, typeId: box.querySelector('#pt').value, legs, dates }); save(); draw();
+  });
+  const mark = () => { const on = (b, v) => b.setAttribute('aria-pressed', v); on(d.querySelector('[data-all]'), !legs.length && !dates.length); d.querySelectorAll('[data-l]').forEach(b => on(b, legs.includes(b.dataset.l))); d.querySelectorAll('[data-d]').forEach(b => on(b, dates.includes(b.dataset.d))); };
+  const flip = (a, v) => a.includes(v) ? a.filter(x => x !== v) : [...a, v];
+  d.querySelector('[data-all]').onclick = () => { legs = []; dates = []; mark(); };
+  d.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { legs = flip(legs, b.dataset.l); mark(); });
+  d.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { dates = flip(dates, b.dataset.d); mark(); });
+  d.querySelector('[data-rm]').onclick = () => { if (confirm('Hapus ' + it.name + '?')) { pack.items = pack.items.filter(x => x !== it); save(); d.close(); draw(); } };
+  mark();
+}
+function packTypeSheet(t, ty, draw) {
+  const pack = t.pack, d = sheet(`<h2>${ty ? 'Ubah tipe barang' : 'Tipe barang baru'}</h2><div><label for="pn">Nama</label><input id="pn" maxlength="60" autocomplete="off" placeholder="Contoh: Pakaian" value="${esc(ty?.name || '')}"></div>${ty ? '<button type="button" class="btn danger" data-rm>Hapus tipe</button>' : ''}`, box => {
+    const name = box.querySelector('#pn').value.trim(); if (!name) return false;
+    if (ty) ty.name = name; else pack.types.push({ id: uid(), name }); save(); draw();
+  });
+  if (ty) d.querySelector('[data-rm]').onclick = () => { const n = pack.items.filter(i => i.typeId === ty.id).length; if (confirm('Hapus tipe ' + ty.name + '?' + (n ? ' ' + n + ' barang di dalamnya ikut terhapus.' : ''))) { pack.types = pack.types.filter(x => x !== ty); pack.items = pack.items.filter(i => i.typeId !== ty.id); save(); d.close(); draw(); } };
+}
+
 // ---------- Router ----------
 const go = h => { location.hash = h; };
 function route() {
@@ -378,12 +491,13 @@ function route() {
   const [, a, b] = location.hash.replace(/^#/, '').split('/');
   if (a === 'trip' && b) return tripView(b);
   if (a === 'edit' && b) return editView(b);
+  if (a === 'checklist') return packView(b);
   if (a === 'cuaca') return weatherView();
   if (a === 'rekap' && b) return recap(b);
   if (a === 'rekap') return recapList();
   return home();
 }
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => { document.querySelectorAll('dialog.sheet').forEach(d => d.close()); route(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) route(); });
 route();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

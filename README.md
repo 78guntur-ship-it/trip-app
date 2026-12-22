@@ -1,6 +1,6 @@
 # Trip
 
-PWA traveling: countdown liburan, cuaca per kota (Open-Meteo), centang kota dan tempat, rekap dengan peta (OpenStreetMap).
+PWA traveling: countdown liburan, cuaca per kota (Open-Meteo), centang kota dan tempat, checklist barang per tipe dengan tag kota atau tanggal, rekap dengan peta (OpenStreetMap).
 
 Semua data trip tersimpan di perangkat (localStorage), tidak dikirim ke server mana pun.
 
