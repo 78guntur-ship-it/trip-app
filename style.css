@@ -126,3 +126,11 @@ input[type=date], input[type=time] { -webkit-appearance: none; appearance: none;
 .sizer output { text-align: center; font: 700 16px var(--font); }
 .fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .fonts button { padding: 8px 10px; }
+/* Kota hari ini */
+.trip .tiles { margin-top: 6px; }
+.citynow { border-top: 2px dashed; border-color: #ffffff55; padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.t1 .citynow { border-color: #A61E4D55; }
+.citynow h2 { font-size: calc(26px * var(--fh)); font-weight: 800; overflow-wrap: anywhere; }
+.citynow .tiles { margin-top: -2px; }
+.tiles.mini .tile b { font-size: min(calc(20px * var(--fh)), 7vw); }
+.quote { min-height: 86px; }

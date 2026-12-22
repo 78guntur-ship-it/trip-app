@@ -54,7 +54,7 @@ const k2 = (lat, lon) => lat.toFixed(2) + ',' + lon.toFixed(2);
 
 async function forecast(lat, lon) {
   const key = 'f' + k2(lat, lon), c = WX[key];
-  if (c && Date.now() - c.at < 3 * 3600e3) return c.data;
+  if (c && Date.now() - c.at < 3600e3) return c.data;
   const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
     '&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=16';
   try {
@@ -109,6 +109,39 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const deg = v => v == null ? '–' : Math.round(v) + '°';
 
 // ---------- Kalimat penyemangat ----------
+// {kota} diisi kota yang sedang atau akan dikunjungi.
+const FUN = [
+  'Koper boleh penuh, hati harus lebih penuh.',
+  'Foto blur pun jadi kenangan. Jepret saja dulu!',
+  'Yang paling lama di kamar mandi, kebagian dorong koper!',
+  'Misi keluarga: cari satu makanan yang belum pernah dicoba.',
+  'Nyasar sedikit tidak apa-apa, asal nyasarnya bareng.',
+  'Jangan lupa foto lengkap, termasuk yang biasanya memotret.',
+  'Satu keluarga, satu petualangan, seribu camilan.',
+  'Kaki pegal itu tanda liburannya berhasil.',
+  'Cuti sudah disetujui. Rasa bersalah tidak perlu dibawa.',
+  'Tantangan: satu jam tanpa HP, semua saling cerita.',
+  'Nanti yang diingat bukan jadwalnya, tapi tawanya.',
+  'Cari oleh-oleh paling unik di {kota}. Yang paling aneh menang!',
+  'Siapa paling jago menyebut {kota} dengan logat setempat?',
+  'Tebak-tebakan: apa makanan paling terkenal di {kota}?',
+  'Belajar bilang terima kasih dalam bahasa setempat, yuk.',
+  'Dingin? Obatnya pelukan, lalu minuman hangat.',
+  'Hujan bukan masalah. Itu alasan untuk mampir jajan.',
+  'Semua boleh pilih satu tempat. Adil, dan semua senang.',
+  'Camilan di tas adalah kunci perdamaian keluarga.',
+  'Bangun lebih pagi, dapat pemandangan tanpa antre.',
+  'Koper berangkat rapi, pulang pasrah. Itu wajar.',
+  'Kalau ada yang ngambek, segera tawarkan jajan.',
+  'Pulang bawa cerita, bukan cuma magnet kulkas.',
+  'Lomba tiap malam: foto paling lucu hari itu jadi juara.',
+  'Rencana boleh berubah, senyumnya jangan.',
+  'Hitung anggota keluarga dulu, baru hitung koper.',
+  'Kerjaan bisa menunggu. Momen ini tidak.',
+  'Bergaya konyol di depan kamera hukumnya wajib.',
+  'Rebutan kursi dekat jendela? Suit dulu!',
+  'Suatu hari kita akan bilang: ingat tidak, waktu di {kota}?',
+];
 function quotes() {
   const out = [];
   upcoming().forEach(t => {
@@ -123,6 +156,8 @@ function quotes() {
     else if (n <= 30) { out.push(t.name + ' ' + n + ' hari lagi. Mulai susun itinerary, yuk.'); out.push('Bayangkan jalan-jalan di ' + first + ' sebentar lagi.'); }
     else out.push(t.name + ' masih ' + n + ' hari. Mulai nabung buat jajan, yuk.');
   });
+  const t0 = upcoming()[0], kota = t0 && ((legToday(t0) || t0.legs[0])?.city || t0.name);
+  if (kota) out.push(...FUN.map(q => q.replace('{kota}', kota)));
   if (!out.length) out.push('Belum ada trip berikutnya. Ke mana kita pergi selanjutnya?');
   return out;
 }
@@ -138,7 +173,7 @@ function tipFor(w, city) {
 
 // ---------- Render helpers ----------
 const $app = document.getElementById('app');
-let timer = null;
+let timer = null, roller = null;
 const set = html => { $app.innerHTML = html; window.scrollTo(0, 0); };
 function tabs(name) { document.querySelectorAll('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === name)); }
 function parts(ms) { let s = Math.max(0, Math.floor(ms / 1000)); const d = Math.floor(s / 86400); s -= d * 86400; const h = Math.floor(s / 3600); s -= h * 3600; const m = Math.floor(s / 60); return [d, h, m, s - m * 60]; }
@@ -181,11 +216,15 @@ async function home() {
     <div class="row"><a class="iconbtn" href="#/tampilan" aria-label="Atur tampilan tulisan"><b aria-hidden="true" style="font-size:17px">Aa</b></a><a class="iconbtn" href="#/edit/new" aria-label="Tambah trip"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a></div>
   </div>
   <div class="stack" style="margin-top:14px">
-    <button class="quote" id="q">${SPARK}<div><b>${esc(qs[qi])}</b><span>Ketuk untuk kalimat lain · ${qi + 1}/${qs.length}</span></div></button>
+    <button class="quote" id="q">${SPARK}<div><b>${esc(qs[qi])}</b><span>${qi + 1}/${qs.length}</span></div></button>
     ${list.length ? list.map((t, i) => tripCard(t, i)).join('') : `<div class="card empty"><h3>Belum ada trip</h3><p class="muted small" style="margin:6px 0 14px">Tambahkan trip pertama dan mulai hitung mundur.</p><a class="btn" href="#/edit/new">+ Tambah trip</a></div>`}
     ${upcoming().length > 2 ? `<p class="note">${upcoming().length - 2} trip lain tersimpan. Beranda menampilkan 2 trip terdekat.</p>` : ''}
   </div>`);
-  document.getElementById('q').onclick = () => { S.quote++; save(); home(); };
+  // Kalimat berganti sendiri tiap 7 detik; ketuk untuk langsung ke berikutnya.
+  const q = document.getElementById('q');
+  const roll = () => { S.quote = (S.quote + 1) % qs.length; save(); q.querySelector('b').textContent = qs[S.quote]; q.querySelector('span').textContent = (S.quote + 1) + '/' + qs.length; q.firstElementChild.nextElementSibling.animate?.([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350 }); };
+  clearInterval(roller); roller = setInterval(roll, 7000);
+  q.onclick = () => { roll(); clearInterval(roller); roller = setInterval(roll, 7000); };
   list.forEach(milestone);
   tick(); clearInterval(timer); timer = setInterval(tick, 1000);
   // Cuaca untuk kartu
@@ -194,6 +233,11 @@ async function home() {
     if (!leg || !el) continue;
     const date = phaseOf(t) === 'during' ? iso(today0()) : leg.from;
     const f = await forecast(leg.lat, leg.lon), w = dayWx(f, date);
+    if (phaseOf(t) === 'during' && f?.current) {
+      const k = kindOf(f.current.weather_code);
+      el.innerHTML = wxIcon(k) + `<div class="grow"><p style="font-weight:600">${WORD[k]}</p><p class="small sub">${w ? 'Hari ini ' + deg(w.hi) + '/' + deg(w.lo) + (w.pop != null ? ' · hujan ' + w.pop + '%' : '') : ''}</p></div><b class="big">${deg(f.current.temperature_2m)}</b>`;
+      continue;
+    }
     if (w) el.innerHTML = wxIcon(w.kind) + `<div class="grow"><p style="font-weight:600">${esc(leg.city)} ${fmt(date)} · ${deg(w.hi)}/${deg(w.lo)}</p><p class="small sub">${WORD[w.kind]}${w.pop != null ? ' · hujan ' + w.pop + '%' : ''}. ${esc(tipFor(w, leg.city) || 'Siap-siap liburan!')}</p></div>`;
     else {
       const c = await climate(leg.lat, leg.lon, leg.from, leg.to);
@@ -202,6 +246,22 @@ async function home() {
     }
   }
 }
+// Waktu pindah dari satu kota: jam pesawat atau kereta hari itu kalau dicatat, kalau tidak awal harinya.
+function leaveMs(t, date) {
+  const ms = (t.moves || []).filter(m => m.depDate === date).map(depMs);
+  return ms.length ? Math.min(...ms) : parse(date).getTime();
+}
+const countTiles = (ms, cls = '') => `<div class="tiles${cls}" data-count="${ms}">${['hari', 'jam', 'menit', 'detik'].map(l => `<div class="tile"><b>00</b><span>${l}</span></div>`).join('')}</div>`;
+function duringBody(t) {
+  const home = leaveMs(t, t.end), leg = legToday(t), i = t.legs.indexOf(leg), next = t.legs[i + 1], now = Date.now();
+  const out = leg ? leaveMs(t, leg.to) : 0;
+  // Hari pindah dihitung untuk kota berikutnya; di kota terakhir hari pulang ikut dihitung.
+  const cityDay = leg ? daysBetween(leg.from, iso(today0())) + 1 : 0, cityDays = leg ? daysBetween(leg.from, leg.to) + (next ? 0 : 1) : 0;
+  return `<div><p class="small sub" style="font-weight:600">Hari ${daysBetween(t.start, iso(today0())) + 1} dari ${daysBetween(t.start, t.end) + 1}${home > now ? ' · pulang dalam' : ' · hari terakhir'}</p>${home > now ? countTiles(home) : ''}</div>
+    ${leg ? `<div class="citynow"><p class="eyebrow">Sekarang di</p><div class="between" style="align-items:center"><h2>${esc(leg.city)}</h2><span class="badge">Hari ${cityDay} dari ${Math.max(cityDay, cityDays)}</span></div>
+      <div class="wxbox" id="wx-${t.id}"><p class="small sub">Memuat cuaca…</p></div>
+      ${out > now ? `<p class="small sub" style="font-weight:600">${next ? 'Lanjut ke ' + esc(next.city) + ' dalam' : 'Sisa waktu di ' + esc(leg.city)}</p>${countTiles(out, ' mini')}` : ''}</div>` : ''}`;
+}
 function tripCard(t, i) {
   const ph = phaseOf(t), n = daysBetween(iso(today0()), t.start), cls = 't' + (i % 2), light = i % 2 === 0;
   const created = t.created || t.start, total = Math.max(1, (startMs(t) - parse(created).getTime()) / DAY + 30);
@@ -209,9 +269,9 @@ function tripCard(t, i) {
   const badge = ph === 'during' ? 'Sedang jalan!' : n <= 1 ? (n === 0 ? 'Hari H!' : 'Besok!') : n <= 7 ? 'H-' + n : n <= 30 ? 'H-' + n : '';
   const head = `<div class="between"><div><p class="eyebrow">Trip ${i + 1}${t.legs.length ? ' · ' + t.legs.length + ' kota' : ''}</p><h2 style="margin-top:3px">${esc(t.name)}</h2><p class="small sub" style="margin-top:1px">${range(t.start, t.end)}</p></div>${badge ? `<span class="badge">${badge}</span>` : ''}</div>`;
   const body = ph === 'during'
-    ? `<p class="big">Hari ${daysBetween(t.start, iso(today0())) + 1} dari ${daysBetween(t.start, t.end) + 1}</p>`
+    ? duringBody(t)
     : `<div class="tiles" data-count="${startMs(t)}">${['hari', 'jam', 'menit', 'detik'].map(l => `<div class="tile"><b>00</b><span>${l}</span></div>`).join('')}</div>${planeSvg(pct, light)}`;
-  return `<a class="trip ${cls}" href="#/trip/${t.id}">${head}${body}<div class="wxbox" id="wx-${t.id}"><p class="small sub">Memuat cuaca…</p></div></a>`;
+  return `<a class="trip ${cls}" href="#/trip/${t.id}">${head}${body}${ph === 'during' ? '' : `<div class="wxbox" id="wx-${t.id}"><p class="small sub">Memuat cuaca…</p></div>`}</a>`;
 }
 
 async function tripView(id) {
@@ -328,7 +388,7 @@ async function weatherView() {
   <div class="stack" style="margin-top:16px">
     ${groups.map(g => `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">${esc(g)}</p><div class="list">${rows.filter(r => r.group === g).map(r => `<div class="row" id="cw-${k2(r.lat, r.lon).replace(/[.,-]/g, '_')}"><span class="wx"></span><div class="grow"><b>${esc(r.city || r.name)}</b><p class="small muted">Memuat…</p></div>${r.extra ? `<button class="btn ghost" style="min-height:32px;padding:0 8px" data-rm="${k2(r.lat, r.lon)}" aria-label="Hapus ${esc(r.city || r.name)}">×</button>` : ''}</div>`).join('')}</div></div>`).join('') || '<div class="card muted">Belum ada kota.</div>'}
     <div class="card"><label for="cs">Tambah kota lain</label><input id="cs" placeholder="Misalnya Jakarta" autocomplete="off"><div class="results" id="res"></div></div>
-    <p class="note">Maksimal 10 kota tambahan. Data dari Open-Meteo, diperbarui tiap 3 jam.</p>
+    <p class="note">Maksimal 10 kota tambahan. Data dari Open-Meteo, diperbarui tiap 1 jam.</p>
   </div>`);
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { S.extra = S.extra.filter(c => k2(c.lat, c.lon) !== b.dataset.rm); save(); weatherView(); });
   let q; document.getElementById('cs').oninput = e => { clearTimeout(q); const v = e.target.value.trim(); if (v.length < 2) return; q = setTimeout(async () => {
@@ -361,7 +421,12 @@ function recapList() {
     <div class="card stack"><h3>Cadangan data</h3><p class="small muted">Data hanya tersimpan di iPhone ini. Simpan cadangan sebelum ganti HP atau hapus Safari.</p>
       <div class="two"><button class="btn ghost" id="exp">Simpan cadangan</button><label class="btn ghost" style="margin:0;color:var(--ink);font-size:calc(15px * var(--fb))">Pulihkan<input type="file" id="imp" accept="application/json" style="display:none"></label></div></div>
   </div>`);
-  document.getElementById('exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); a.download = 'trip-cadangan-' + iso(today0()) + '.json'; a.click(); };
+  document.getElementById('exp').onclick = () => {
+    const name = 'trip-cadangan-' + iso(today0()) + '.json', file = new File([JSON.stringify(S, null, 1)], name, { type: 'application/json' });
+    // Unduhan sering tidak jalan dari ikon Home Screen iPhone, jadi pakai menu Bagikan.
+    if (navigator.standalone && navigator.canShare?.({ files: [file] })) return void navigator.share({ files: [file] }).catch(() => {});
+    const l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = name; l.click();
+  };
   document.getElementById('imp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.trips)) throw 0; if (confirm('Ganti semua data dengan cadangan ini?')) { S = { ...SEED(), ...j }; save(); applyUi(); go('#/'); } } catch { alert('File cadangan tidak valid.'); } };
 }
 function stats(t) {
@@ -648,7 +713,7 @@ function remindCheck() {
 // ---------- Router ----------
 const go = h => { location.hash = h; };
 function route() {
-  clearInterval(timer);
+  clearInterval(timer); clearInterval(roller);
   const [, a, b] = location.hash.replace(/^#/, '').split('/');
   if (a === 'trip' && b) return tripView(b);
   if (a === 'edit' && b) return editView(b);
