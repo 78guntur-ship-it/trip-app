@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pasang pengingat</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="stack">
+  <h1>Pasang pengingat</h1>
+  <div class="card stack"><div id="list"></div>
+    <a class="btn" id="add" hidden>Tambahkan ke Kalender</a>
+    <a class="btn cancel" id="dl" download="pengingat-trip.ics" hidden>Cara lain: unduh file</a></div>
+  <p class="note">Pilih Tambah (Add) atau Tambah Semua (Add All) saat layar kalender muncul. Setelah itu kembali ke app Trip.</p>
+</main>
+<script>
+// Jadwal dibawa di belakang tanda # sehingga tidak pernah dikirim ke server.
+try {
+  const b = atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/')), ics = new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0)));
+  if (!ics.startsWith('BEGIN:VCALENDAR')) throw 0;
+  const names = ics.replace(/\r\n /g, '').split('\r\n').filter(l => l.startsWith('SUMMARY:')).map(l => l.slice(8).replace(/\\(.)/g, '$1'));
+  names.forEach(n => { const p = document.createElement('p'), s = document.createElement('b'); s.textContent = n; p.append(s); document.getElementById('list').append(p); });
+  const add = document.getElementById('add'), dl = document.getElementById('dl');
+  add.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics); add.hidden = false;
+  dl.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); dl.hidden = false;
+} catch { document.getElementById('list').textContent = 'Jadwal tidak terbaca. Buka lagi dari app Trip.'; }
+</script>
+</body>
+</html>

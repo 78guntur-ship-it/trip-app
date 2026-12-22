@@ -11,6 +11,26 @@ try { S = JSON.parse(localStorage.getItem(KEY)) || SEED(); } catch { S = SEED();
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 save();
 
+// ---------- Tampilan ----------
+// Semua huruf bawaan iPhone, jadi tetap ada saat offline.
+const FONTS = [
+  ['bulat', 'Bulat', 'ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'],
+  ['standar', 'Standar iPhone', '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'],
+  ['avenir', 'Avenir', '"Avenir Next", Avenir, "Segoe UI", sans-serif'],
+  ['helvetica', 'Helvetica', '"Helvetica Neue", Helvetica, Arial, sans-serif'],
+  ['serif', 'New York', 'ui-serif, "New York", Georgia, serif'],
+  ['georgia', 'Georgia', 'Georgia, "Times New Roman", serif'],
+  ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
+  ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
+];
+const uiOf = () => ({ head: 100, body: 100, font: 'bulat', ...(S.ui || {}) });
+function applyUi() {
+  const u = uiOf(), r = document.documentElement.style;
+  r.setProperty('--fh', u.head / 100); r.setProperty('--fb', u.body / 100);
+  r.setProperty('--font', (FONTS.find(f => f[0] === u.font) || FONTS[0])[2]);
+}
+applyUi();
+
 // ---------- Dates ----------
 const DAY = 86400000;
 const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -158,7 +178,7 @@ async function home() {
   set(`
   <div class="between" style="align-items:flex-end">
     <div><p class="small muted" style="font-weight:600">${now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short' })}</p><h1>Trip berikutnya</h1></div>
-    <a class="iconbtn" href="#/edit/new" aria-label="Tambah trip"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a>
+    <div class="row"><a class="iconbtn" href="#/tampilan" aria-label="Atur tampilan tulisan"><b aria-hidden="true" style="font-size:17px">Aa</b></a><a class="iconbtn" href="#/edit/new" aria-label="Tambah trip"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a></div>
   </div>
   <div class="stack" style="margin-top:14px">
     <button class="quote" id="q">${SPARK}<div><b>${esc(qs[qi])}</b><span>Ketuk untuk kalimat lain · ${qi + 1}/${qs.length}</span></div></button>
@@ -204,11 +224,13 @@ async function tripView(id) {
   <p class="muted" style="margin-top:4px">${range(t.start, t.end)} · ${daysBetween(t.start, t.end) + 1} hari${ph === 'before' ? ` · <b style="color:var(--accent)">${n} hari lagi</b>` : ''}</p>
   <div class="stack" style="margin-top:16px">
     <a class="btn ghost" href="#/checklist/${t.id}">Checklist barang · ${packOf(t).items.filter(i => i.done).length}/${packOf(t).items.length} siap</a>
+    ${movesCard(t)}
     ${t.legs.map((l, i) => legCard(t, l, i)).join('') || '<div class="card muted">Belum ada kota. Tap Edit untuk menambah.</div>'}
     <p class="note">Kotak garis putus = ramalan 11–16 hari, akurasi rendah. Lebih dari 16 hari: rata-rata 5 tahun terakhir.</p>
     ${ph !== 'before' ? `<a class="btn" href="#/rekap/${t.id}">Lihat rekap &amp; peta</a>` : ''}
   </div>`);
   bindChecks(t, () => tripView(id));
+  bindMoves(t, () => { const y = window.scrollY; tripView(id); window.scrollTo(0, y); });
   document.querySelectorAll('[data-addplace]').forEach(b => b.onclick = () => {
     const name = prompt('Nama tempat (misalnya: Danau Erhai)'); if (!name) return;
     const l = t.legs.find(x => x.id === b.dataset.addplace); l.places.push({ id: uid(), name: name.trim(), done: false }); save(); tripView(id);
@@ -337,10 +359,10 @@ function recapList() {
     ${all.length ? `<div class="list">${all.map(t => { const s = stats(t); return `<a href="#/rekap/${t.id}" class="row" style="text-decoration:none;color:inherit"><div class="grow"><b>${esc(t.name)}</b><p class="small muted">${range(t.start, t.end)} · ${s.cities}/${t.legs.length} kota · ${s.places} tempat</p></div><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5F6670" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>`; }).join('')}</div>`
       : `<div class="card empty"><h3>Rekap muncul saat trip berjalan</h3><p class="muted small" style="margin-top:6px">Centang kota dan tempat selama perjalanan, nanti semuanya terkumpul di sini lengkap dengan peta.</p></div>`}
     <div class="card stack"><h3>Cadangan data</h3><p class="small muted">Data hanya tersimpan di iPhone ini. Simpan cadangan sebelum ganti HP atau hapus Safari.</p>
-      <div class="two"><button class="btn ghost" id="exp">Simpan cadangan</button><label class="btn ghost" style="margin:0;color:var(--ink);font-size:15px">Pulihkan<input type="file" id="imp" accept="application/json" style="display:none"></label></div></div>
+      <div class="two"><button class="btn ghost" id="exp">Simpan cadangan</button><label class="btn ghost" style="margin:0;color:var(--ink);font-size:calc(15px * var(--fb))">Pulihkan<input type="file" id="imp" accept="application/json" style="display:none"></label></div></div>
   </div>`);
   document.getElementById('exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); a.download = 'trip-cadangan-' + iso(today0()) + '.json'; a.click(); };
-  document.getElementById('imp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.trips)) throw 0; if (confirm('Ganti semua data dengan cadangan ini?')) { S = { ...SEED(), ...j }; save(); go('#/'); } } catch { alert('File cadangan tidak valid.'); } };
+  document.getElementById('imp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.trips)) throw 0; if (confirm('Ganti semua data dengan cadangan ini?')) { S = { ...SEED(), ...j }; save(); applyUi(); go('#/'); } } catch { alert('File cadangan tidak valid.'); } };
 }
 function stats(t) {
   const cities = t.legs.filter(l => l.done).length, places = t.legs.reduce((s, l) => s + l.places.filter(p => p.done).length, 0), plan = t.legs.reduce((s, l) => s + l.places.length, 0);
@@ -356,7 +378,7 @@ function recap(id) {
   <p class="eyebrow muted" style="margin-top:14px">Rekap${phaseOf(t) === 'after' ? ' · selesai' : ' · berjalan'}</p><h1>${esc(t.name)}</h1><p class="muted">${range(t.start, t.end)}</p>
   <div class="stack" style="margin-top:14px">
     <div id="map" role="img" aria-label="Peta ${pins.length} titik yang dikunjungi"></div>
-    <div class="stats"><div><b>${s.days}</b><span class="small muted">hari</span></div><div><b>${s.cities}<span class="muted" style="font-size:16px">/${t.legs.length}</span></b><span class="small muted">kota</span></div><div><b>${s.places}${s.plan ? `<span class="muted" style="font-size:16px">/${s.plan}</span>` : ''}</b><span class="small muted">tempat dicentang</span></div></div>
+    <div class="stats"><div><b>${s.days}</b><span class="small muted">hari</span></div><div><b>${s.cities}<span class="muted" style="font-size:calc(16px * var(--fh))">/${t.legs.length}</span></b><span class="small muted">kota</span></div><div><b>${s.places}${s.plan ? `<span class="muted" style="font-size:calc(16px * var(--fh))">/${s.plan}</span>` : ''}</b><span class="small muted">tempat dicentang</span></div></div>
     <div class="list">${t.legs.map(l => `<div class="row"><span class="check sm${l.done ? ' on' : ''}" aria-hidden="true">${l.done ? CHECK : ''}</span><b class="grow">${esc(l.city)}</b><span class="small muted">${fmt(l.from)}–${fmt(l.to)} · ${l.places.filter(p => p.done).length}/${l.places.length} tempat</span></div>`).join('')}</div>
     ${pins.length ? '' : '<p class="note">Peta akan terisi pin setelah kota atau tempat dicentang.</p>'}
   </div>`);
@@ -448,7 +470,7 @@ function packView(id) {
   };
   draw();
 }
-function sheet(html, onSave) {
+function sheet(html, onSave) { // dialog dengan Batal dan Simpan
   const d = document.createElement('dialog'); d.className = 'sheet';
   d.innerHTML = `<form class="stack">${html}<div class="two"><button type="button" class="btn cancel" data-x>Batal</button><button class="btn">Simpan</button></div></form>`;
   document.body.appendChild(d); d.onclose = () => d.remove(); d.querySelector('[data-x]').onclick = () => d.close();
@@ -484,6 +506,145 @@ function packTypeSheet(t, ty, draw) {
   if (ty) d.querySelector('[data-rm]').onclick = () => { const n = pack.items.filter(i => i.typeId === ty.id).length; if (confirm('Hapus tipe ' + ty.name + '?' + (n ? ' ' + n + ' barang di dalamnya ikut terhapus.' : ''))) { pack.types = pack.types.filter(x => x !== ty); pack.items = pack.items.filter(i => i.typeId !== ty.id); save(); d.close(); draw(); } };
 }
 
+// ---------- Tampilan tulisan ----------
+function looksView() {
+  tabs('trip');
+  const u = uiOf(), row = (k, label) => `<div class="sizer"><b>${label}</b><button data-k="${k}" data-by="-10" aria-label="Kecilkan ${label}"${u[k] <= 80 ? ' disabled' : ''}>A−</button><output>${u[k]}%</output><button data-k="${k}" data-by="10" aria-label="Besarkan ${label}"${u[k] >= 150 ? ' disabled' : ''}>A+</button></div>`;
+  const y = window.scrollY;
+  set(`
+  <a class="iconbtn" href="#/" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a>
+  <h1 style="margin-top:14px">Tampilan tulisan</h1>
+  <div class="stack" style="margin-top:16px">
+    <div class="card stack"><h3>Ukuran</h3>${row('head', 'Kepala')}${row('body', 'Anak')}<p class="small muted">Kepala = judul dan angka besar. Anak = isi, tanggal, dan keterangan di bawahnya.</p></div>
+    <div class="card stack"><h3>Tipe tulisan</h3><div class="fonts">${FONTS.map(f => `<button data-font="${f[0]}" aria-pressed="${f[0] === u.font}" style='font-family:${f[2]}'>${f[1]}</button>`).join('')}</div></div>
+    <div class="card"><p class="small muted">Contoh</p><h2 style="margin-top:4px">Shangri-La</h2><p style="margin-top:4px">29 Des – 1 Jan · 3 malam</p><p class="small muted">Biasanya 8°/-6°. Bawa jaket tebal!</p></div>
+    <button class="btn ghost" id="uireset">Kembalikan ke awal</button>
+  </div>`);
+  window.scrollTo(0, y);
+  const put = x => { S.ui = { ...uiOf(), ...x }; save(); applyUi(); looksView(); };
+  $app.querySelectorAll('[data-k]').forEach(b => b.onclick = () => put({ [b.dataset.k]: Math.min(150, Math.max(80, u[b.dataset.k] + +b.dataset.by)) }));
+  $app.querySelectorAll('[data-font]').forEach(b => b.onclick = () => put({ font: b.dataset.font }));
+  document.getElementById('uireset').onclick = () => put({ head: 100, body: 100, font: 'bulat' });
+}
+
+// ---------- Pesawat dan kereta ----------
+// Tersimpan per trip di t.moves. Jam ditulis menurut jam setempat; zona waktu menentukan saat pengingat.
+const KINDS = { plane: 'Pesawat', train: 'Kereta' };
+const MOVE_ICON = {
+  plane: '<svg viewBox="0 0 24 24" role="img" aria-label="Pesawat"><path d="M10.5 13.5L3 11l1.5-1.5 7 .5L16 5.500c1-1 2.500-1.500 3.500-1s0 2.500-1 3.500L14 12.500l.5 7L13 21l-2.500-7.500zM10.500 13.500L6.500 17.500M4 16.500l3.500 3.500"/></svg>',
+  train: '<svg viewBox="0 0 24 24" role="img" aria-label="Kereta"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M9 14.500h.01M15 14.500h.01M8 17l-2 4M16 17l2 4"/></svg>',
+};
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta';
+const ZONES = [['Asia/Jakarta', 'WIB (Jakarta, Batam)'], ['Asia/Makassar', 'WITA (Bali, Makassar)'], ['Asia/Jayapura', 'WIT (Jayapura)'], ['Asia/Shanghai', 'Tiongkok'], ['Asia/Hong_Kong', 'Hong Kong'], ['Asia/Taipei', 'Taiwan'], ['Asia/Singapore', 'Singapura'], ['Asia/Kuala_Lumpur', 'Malaysia'], ['Asia/Bangkok', 'Thailand'], ['Asia/Ho_Chi_Minh', 'Vietnam'], ['Asia/Tokyo', 'Jepang'], ['Asia/Seoul', 'Korea Selatan'], ['Asia/Kolkata', 'India'], ['Asia/Dubai', 'Dubai'], ['Europe/Istanbul', 'Turki'], ['Europe/London', 'Inggris'], ['Europe/Paris', 'Eropa Tengah'], ['Australia/Sydney', 'Sydney']];
+const zoneName = z => (ZONES.find(x => x[0] === z) || [z, z.split('/').pop().replace(/_/g, ' ')])[1].replace(/ \(.*/, '');
+const legZone = l => (l && WX['f' + k2(l.lat, l.lon)]?.data?.timezone) || (l && /tiongkok|china/i.test(l.country || '') ? 'Asia/Shanghai' : HERE);
+const movesOf = t => t.moves || (t.moves = []);
+// Jam setempat di suatu zona menjadi waktu mutlak (ms).
+function zoned(date, time, zone) {
+  const [y, m, d] = date.split('-').map(Number), [h, mi] = time.split(':').map(Number), want = Date.UTC(y, m - 1, d, h, mi);
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+  const seen = ms => { const o = {}; f.formatToParts(ms).forEach(x => { o[x.type] = +x.value; }); return Date.UTC(o.year, o.month - 1, o.day, o.hour, o.minute); };
+  let ms = want; for (let i = 0; i < 2; i++) ms += want - seen(ms);
+  return ms;
+}
+const depMs = m => zoned(m.depDate, m.depTime, m.depZone), arrMs = m => m.arrTime ? zoned(m.arrDate, m.arrTime, m.arrZone) : null;
+const lead = min => !min ? 'Tanpa pengingat' : (min % 1440 === 0 ? min / 1440 + ' hari' : min % 60 === 0 ? min / 60 + ' jam' : min + ' menit') + ' sebelumnya';
+const hm = s => s.replace(':', '.');
+const moveTitle = m => KINDS[m.kind] + (m.no ? ' ' + m.no : '') + ': ' + m.from + ' → ' + m.to;
+const moveSig = m => [m.kind, m.no, m.from, m.to, m.depDate, m.depTime, m.depZone, m.arrDate, m.arrTime, m.arrZone, m.remind, m.note].join('|');
+const longDay = d => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
+function movesCard(t) {
+  const ms = [...movesOf(t)].sort((a, b) => depMs(a) - depMs(b)), now = Date.now(), next = ms.filter(m => depMs(m) > now);
+  return `<div class="card"><div class="between" style="align-items:center"><h3>Pesawat &amp; kereta</h3><button class="btn ghost" style="padding:0" id="mvadd">+ Tambah</button></div>
+    ${ms.map(m => { const past = depMs(m) <= now, sent = m.calSig === moveSig(m); return `<div class="move">${MOVE_ICON[m.kind]}<div class="grow">
+      <p><b>${esc(m.from)} → ${esc(m.to)}</b>${m.no ? ' · ' + esc(m.no) : ''}</p>
+      <p class="small">Berangkat ${longDay(m.depDate)}, ${hm(m.depTime)} <span class="muted">${esc(zoneName(m.depZone))}</span></p>
+      ${m.arrTime ? `<p class="small">Tiba ${longDay(m.arrDate)}, ${hm(m.arrTime)} <span class="muted">${esc(zoneName(m.arrZone))}</span></p>` : m.arrDate !== m.depDate ? `<p class="small">Tiba ${longDay(m.arrDate)}</p>` : ''}
+      ${m.note ? `<p class="small muted">${esc(m.note)}</p>` : ''}
+      <p class="small muted">Pengingat: ${lead(m.remind)}</p>
+      ${past || !m.remind ? '' : `<button class="link" data-mvcal="${m.id}">${sent ? 'Buka lagi di Kalender' : 'Pasang pengingat di Kalender'}</button>${m.calSig && !sent ? '<p class="small warn">Jadwal berubah. Hapus acara lama di Kalender, lalu pasang lagi.</p>' : ''}`}
+    </div><button class="more" data-mvedit="${m.id}" aria-label="Ubah ${esc(moveTitle(m))}">${DOTS}</button></div>`; }).join('') || '<p class="small muted" style="margin-top:4px">Catat jadwal pesawat atau kereta, lalu pasang pengingatnya.</p>'}
+    ${next.filter(m => m.remind).length > 1 ? '<button class="btn" id="mvall" style="width:100%;margin-top:6px">Pasang semua pengingat</button>' : ''}</div>`;
+}
+function bindMoves(t, redraw) {
+  const get = id => movesOf(t).find(m => m.id === id);
+  document.getElementById('mvadd').onclick = () => moveSheet(t, null, redraw);
+  document.querySelectorAll('[data-mvedit]').forEach(b => b.onclick = () => moveSheet(t, get(b.dataset.mvedit), redraw));
+  document.querySelectorAll('[data-mvcal]').forEach(b => b.onclick = () => calSheet([get(b.dataset.mvcal)], redraw));
+  const all = document.getElementById('mvall'); if (all) all.onclick = () => calSheet(movesOf(t).filter(m => m.remind && depMs(m) > Date.now()), redraw);
+}
+function moveSheet(t, old, redraw) {
+  const n = movesOf(t).length, to = t.legs[n], prev = t.legs[n - 1], day = to ? to.from : t.end;
+  const m = old || { id: uid(), kind: 'plane', no: '', from: prev?.city || '', to: to?.city || '', depDate: day, depTime: '', depZone: prev ? legZone(prev) : HERE, arrDate: day, arrTime: '', arrZone: to ? legZone(to) : HERE, remind: 60, note: '' };
+  let kind = m.kind; const unit = m.remind && m.remind % 1440 === 0 ? 1440 : m.remind && m.remind % 60 === 0 ? 60 : m.remind ? 1 : 0;
+  const zones = [...new Set([...ZONES.map(z => z[0]), HERE, ...t.legs.map(legZone), m.depZone, m.arrZone])];
+  const zsel = (id, v) => `<select id="${id}">${zones.map(z => `<option value="${esc(z)}"${z === v ? ' selected' : ''}>${esc((ZONES.find(x => x[0] === z) || [0, zoneName(z)])[1])}</option>`).join('')}</select>`;
+  const side = (k, title, place, date, time, zone, opt) => `<div class="card stack"><h3>${title}</h3><div><label for="${k}p">${k === 'd' ? 'Dari' : 'Ke'}</label><input id="${k}p" list="mvcity" maxlength="80" autocomplete="off" placeholder="Kota, bandara, atau stasiun" value="${esc(place)}"></div>
+    <div class="two"><div><label for="${k}d">Tanggal</label><input id="${k}d" type="date" value="${date}"></div><div><label for="${k}t">Jam${opt}</label><input id="${k}t" type="time" value="${time}"></div></div><div><label for="${k}z">Zona waktu</label>${zsel(k + 'z', zone)}</div></div>`;
+  const d = sheet(`<h2>${old ? 'Ubah perjalanan' : 'Perjalanan baru'}</h2>
+    <div class="seg">${Object.entries(KINDS).map(([k, v]) => `<button type="button" data-kind="${k}">${v}</button>`).join('')}</div>
+    <div><label for="mvno">Nomor (opsional)</label><input id="mvno" maxlength="30" autocomplete="off" placeholder="Contoh: MF 870 atau D8782" value="${esc(m.no)}"></div>
+    <datalist id="mvcity">${[...new Set(t.legs.map(l => l.city))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+    ${side('d', 'Berangkat', m.from, m.depDate, m.depTime, m.depZone, '')}${side('a', 'Tiba', m.to, m.arrDate, m.arrTime, m.arrZone, ' (opsional)')}
+    <div class="card stack"><h3>Pengingat</h3><div class="two"><div><label for="rn">Jumlah</label><input id="rn" type="number" inputmode="numeric" min="1" max="999" value="${unit ? m.remind / unit : 1}"></div><div><label for="ru">Sebelum berangkat</label><select id="ru">${[[1, 'menit'], [60, 'jam'], [1440, 'hari'], [0, 'Tanpa pengingat']].map(([v, l]) => `<option value="${v}"${v === unit ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div></div>
+    <div><label for="mvnote">Catatan (opsional)</label><input id="mvnote" maxlength="200" autocomplete="off" placeholder="Terminal, kursi, dan lainnya" value="${esc(m.note)}"></div>
+    <p class="small" role="alert" style="color:#A61E1E;font-weight:600" id="mverr"></p>
+    ${old ? '<button type="button" class="btn danger" data-rm>Hapus perjalanan</button>' : ''}`, box => {
+    const v = i => box.querySelector('#' + i).value.trim(), err = s => { box.querySelector('#mverr').textContent = s; return false; };
+    const x = { ...m, kind, no: v('mvno'), from: v('dp'), to: v('ap'), depDate: v('dd'), depTime: v('dt'), depZone: v('dz'), arrDate: v('ad') || v('dd'), arrTime: v('at'), arrZone: v('az'), note: v('mvnote') };
+    const u = +v('ru'), num = Math.round(+v('rn')); x.remind = u * num;
+    if (!x.from || !x.to) return err('Isi kota asal dan tujuan.');
+    if (!x.depDate || !x.depTime) return err('Isi tanggal dan jam berangkat.');
+    if (u && !(num >= 1 && num <= 999)) return err('Isi jumlah pengingat antara 1 dan 999.');
+    if (x.arrTime ? arrMs(x) <= depMs(x) : x.arrDate < x.depDate) return err('Waktu tiba harus setelah berangkat. Cek tanggal dan zona waktunya.');
+    if (moveSig(x) !== moveSig(m)) delete x.seen;
+    if (old) Object.assign(old, x), x.seen || delete old.seen; else movesOf(t).push(x);
+    save(); redraw();
+  });
+  const mark = () => d.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-pressed', b.dataset.kind === kind));
+  d.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { kind = b.dataset.kind; mark(); }); mark();
+  const dd = d.querySelector('#dd'), ad = d.querySelector('#ad'); dd.onchange = () => { if (!ad.value || ad.value < dd.value) ad.value = dd.value; };
+  if (old) d.querySelector('[data-rm]').onclick = () => { if (confirm('Hapus ' + moveTitle(old) + '?' + (old.calSig ? ' Acara di Kalender perlu dihapus sendiri.' : ''))) { t.moves = t.moves.filter(x => x !== old); save(); d.close(); redraw(); } };
+}
+// File kalender (.ics) dengan alarm. Kalender iPhone yang membunyikan, jadi app boleh tertutup dan tanpa internet.
+function icsOf(list) {
+  const z = ms => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, ''), e = s => String(s).replace(/([\\;,])/g, '\\$1').replace(/\r?\n/g, '\\n');
+  const fold = l => { const out = []; let cur = '', n = 0; for (const ch of l) { const b = new TextEncoder().encode(ch).length; if (n + b > 73) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; } return [...out, cur].join('\r\n'); };
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Trip//ID', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  list.forEach(m => {
+    const s = depMs(m), a = arrMs(m), desc = ['Berangkat ' + longDay(m.depDate) + ' ' + hm(m.depTime) + ' ' + zoneName(m.depZone), m.arrTime ? 'Tiba ' + longDay(m.arrDate) + ' ' + hm(m.arrTime) + ' ' + zoneName(m.arrZone) : '', m.note].filter(Boolean).join('\n');
+    L.push('BEGIN:VEVENT', 'UID:' + m.id + '@trip-app', 'DTSTAMP:' + z(Date.now()), 'DTSTART:' + z(s), 'DTEND:' + z(a || s + 3600e3), 'SUMMARY:' + e(moveTitle(m)), 'LOCATION:' + e(m.from), 'DESCRIPTION:' + e(desc));
+    if (m.remind) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + e(moveTitle(m)), 'TRIGGER:-PT' + m.remind + 'M', 'END:VALARM');
+    L.push('END:VEVENT');
+  });
+  return [...L, 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
+}
+const calLink = ics => { let b = ''; new TextEncoder().encode(ics).forEach(x => { b += String.fromCharCode(x); }); return new URL('kalender.html', location.href.split('#')[0]).href + '#' + btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+function calSheet(list, redraw) {
+  const ics = icsOf(list), link = calLink(ics), file = new File([ics], 'pengingat-trip.ics', { type: 'text/calendar' });
+  // Dari ikon Home Screen, Kalender hanya bisa dibuka lewat Safari.
+  const href = navigator.standalone ? 'x-safari-' + link : link, canShare = !!navigator.canShare?.({ files: [file] });
+  const d = sheet(`<h2>Pasang pengingat</h2><p class="small">${list.map(m => '<b>' + esc(moveTitle(m)) + '</b><br>Alarm ' + lead(m.remind)).join('<br>')}</p>
+    <p class="small muted">Alarm dibunyikan Kalender iPhone, jadi tetap berbunyi walau app ini tertutup dan tanpa internet.</p>
+    <a class="btn" id="calgo" href="${esc(href)}"${navigator.standalone ? '' : ' target="_blank" rel="noopener"'}>Buka di Safari, lalu tambahkan</a>
+    ${canShare ? '<button type="button" class="btn ghost" id="calshare">Cara lain: bagikan file kalender</button>' : ''}
+    <p class="small">Setelah acaranya terlihat di Kalender, ketuk Sudah terpasang.</p>`, () => { list.forEach(m => { m.calSig = moveSig(m); }); save(); redraw(); });
+  d.querySelector('.two .btn:not(.cancel)').textContent = 'Sudah terpasang'; d.querySelector('.cancel').textContent = 'Tutup';
+  const sh = d.querySelector('#calshare'); if (sh) sh.onclick = () => navigator.share({ files: [file] }).catch(() => {});
+}
+// Saat app terbuka, tampilkan juga pengingat di layar.
+function remindCheck() {
+  if (document.querySelector('.alertbar')) return;
+  const now = Date.now();
+  for (const t of S.trips) for (const m of t.moves || []) {
+    if (!m.remind || m.seen) continue; const s = depMs(m); if (now < s - m.remind * 60000 || now >= s) continue;
+    const el = document.createElement('div'); el.className = 'alertbar'; el.setAttribute('role', 'alert');
+    el.innerHTML = `<div class="grow"><b>${esc(moveTitle(m))}</b><p class="small">Berangkat ${longDay(m.depDate)}, ${hm(m.depTime)} ${esc(zoneName(m.depZone))}</p></div><button class="btn">Oke</button>`;
+    el.querySelector('button').onclick = () => { m.seen = 1; save(); el.remove(); remindCheck(); };
+    document.body.appendChild(el); return;
+  }
+}
+
 // ---------- Router ----------
 const go = h => { location.hash = h; };
 function route() {
@@ -491,6 +652,7 @@ function route() {
   const [, a, b] = location.hash.replace(/^#/, '').split('/');
   if (a === 'trip' && b) return tripView(b);
   if (a === 'edit' && b) return editView(b);
+  if (a === 'tampilan') return looksView();
   if (a === 'checklist') return packView(b);
   if (a === 'cuaca') return weatherView();
   if (a === 'rekap' && b) return recap(b);
@@ -498,6 +660,7 @@ function route() {
   return home();
 }
 window.addEventListener('hashchange', () => { document.querySelectorAll('dialog.sheet').forEach(d => d.close()); route(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) route(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { route(); remindCheck(); } });
 route();
+remindCheck(); setInterval(remindCheck, 20000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
