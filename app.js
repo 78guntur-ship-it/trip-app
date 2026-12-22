@@ -58,7 +58,7 @@ async function forecast(lat, lon) {
   const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
     '&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=16';
   try {
-    const r = await fetch(u); if (!r.ok) throw new Error(r.status);
+    const r = await fetch(u, { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     WX[key] = { at: Date.now(), data: j }; saveWx(); return j;
   } catch (e) { return c ? c.data : null; }
@@ -75,7 +75,7 @@ async function climate(lat, lon, from, to) {
     const u = 'https://archive-api.open-meteo.com/v1/archive?latitude=' + lat + '&longitude=' + lon + '&start_date=' + iso(a) + '&end_date=' + iso(b) +
       '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto';
     try {
-      const j = await (await fetch(u)).json();
+      const j = await (await fetch(u, { signal: AbortSignal.timeout(10000) })).json();
       (j.daily?.temperature_2m_max || []).forEach((v, i) => { if (v != null) { his.push(v); los.push(j.daily.temperature_2m_min[i]); wet.push(j.daily.precipitation_sum[i] > 1 ? 1 : 0); } });
     } catch (e) { /* lewati tahun ini */ }
   }));
@@ -308,7 +308,7 @@ function legCard(t, l, i) {
     <div class="row"><span class="num">${i + 1}</span><div class="grow"><h3>${esc(l.city)}</h3><p class="small muted">${fmt(l.from, { weekday: 'short', day: 'numeric', month: 'short' })} – ${fmt(l.to, { weekday: 'short', day: 'numeric', month: 'short' })} · ${daysBetween(l.from, l.to)} malam</p></div>
     <button class="check${l.done ? ' on' : ''}" data-leg="${l.id}" aria-label="${l.done ? 'Sudah' : 'Tandai'} ${esc(l.city)} dikunjungi">${l.done ? CHECK : ''}</button></div>
     <div id="days-${l.id}"><p class="small muted">Memuat cuaca…</p></div>
-    <div>${l.places.map(p => `<div class="place${p.done ? ' done' : ''}"><span>${esc(p.name)}</span><button class="check sm${p.done ? ' on' : ''}" data-place="${p.id}" data-of="${l.id}" aria-label="${p.done ? 'Sudah' : 'Tandai'} ${esc(p.name)}">${p.done ? CHECK : ''}</button></div>`).join('')}
+    <div>${l.places.map(p => `<div class="place${p.done ? ' done' : ''}"><span>${esc(p.name)}${p.done && p.doneAt ? `<small>${stamp(p.doneAt, p.zone)}</small>` : ''}</span><button class="check sm${p.done ? ' on' : ''}" data-place="${p.id}" data-of="${l.id}" aria-label="${p.done ? 'Sudah' : 'Tandai'} ${esc(p.name)}">${p.done ? CHECK : ''}</button></div>`).join('')}
     <div class="place"><button class="btn ghost" style="padding:0;min-height:40px" data-addplace="${l.id}">+ Tambah tempat</button></div></div>
   </div>`;
 }
@@ -318,7 +318,7 @@ function bindChecks(t, rerender) {
   document.querySelectorAll('[data-leg]').forEach(b => b.onclick = () => { const l = t.legs.find(x => x.id === b.dataset.leg); l.done = !l.done; l.doneAt = l.done ? Date.now() : null; save(); if (l.done) confetti(); rerender(); });
   document.querySelectorAll('[data-place]').forEach(b => b.onclick = async () => {
     const l = t.legs.find(x => x.id === b.dataset.of), p = l.places.find(x => x.id === b.dataset.place);
-    p.done = !p.done; p.doneAt = p.done ? Date.now() : null;
+    p.done = !p.done; p.doneAt = p.done ? Date.now() : null; p.zone = zoneNow();
     if (p.done && phaseOf(t) === 'during') { const g = await here(); if (g) { p.lat = g.lat; p.lon = g.lon; } }
     save(); rerender();
   });
@@ -451,9 +451,11 @@ function recap(id) {
     if (map) { map.remove(); map = null; }
     const pts = pins.length ? pins : t.legs.map(l => ({ lat: l.lat, lon: l.lon, name: l.city, ghost: true }));
     map = L.map('map', { zoomControl: false, attributionControl: true });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+    baseMap(map);
     const ll = pts.map(p => [p.lat, p.lon]);
-    if (ll.length > 1) L.polyline(t.legs.map(l => [l.lat, l.lon]), { color: '#B8400C', weight: 3, dashArray: '6 8' }).addTo(map);
+    const way = logsOf(t).filter(x => x.lat != null).sort((a, b) => a.at - b.at).map(x => [x.lat, x.lon]);
+    if (t.legs.length > 1) L.polyline(t.legs.map(l => [l.lat, l.lon]), { color: '#B8400C', weight: 3, dashArray: '6 8', opacity: way.length > 1 ? 0.45 : 1 }).addTo(map);
+    if (way.length > 1) L.polyline(way, { color: '#0B7285', weight: 4 }).addTo(map); // rute dari tempat yang dicatat, urut waktu
     pts.forEach(p => L.circleMarker([p.lat, p.lon], { radius: p.big ? 10 : 7, color: '#fff', weight: 3, fillColor: p.ghost ? '#ADB5BD' : p.big ? '#B8400C' : '#0B7285', fillOpacity: 1 }).bindTooltip(esc(p.name)).addTo(map));
     if (ll.length === 1) map.setView(ll[0], 11); else if (ll.length) map.fitBounds(ll, { padding: [30, 30] }); else map.setView([0, 110], 3);
   } else document.getElementById('map').innerHTML = '<p class="small muted" style="padding:16px">Peta butuh internet.</p>';
@@ -482,7 +484,7 @@ function packMatch(t, it, f) {
   if (f[0] === 'k') { const l = t.legs.find(x => x.id === v); return !l || g.legs.includes(l) || g.dates.some(d => inLeg(l, d)); }
   return g.dates.includes(v) || g.legs.some(l => inLeg(l, v));
 }
-const stamp = ms => new Date(ms).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const stamp = (ms, zone) => new Date(ms).toLocaleString('id-ID', { timeZone: zone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const packUi = { filter: {}, drafts: {} };
 const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>';
 
@@ -710,6 +712,135 @@ function remindCheck() {
   }
 }
 
+// ---------- Catat tempat ----------
+// t.logs: { id, at, zone, name, lat, lon, acc, leg, place }. Tiap catatan terhubung ke satu tempat di daftar kota (l.places).
+const logsOf = t => t.logs || (t.logs = []);
+const zoneNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone || HERE;
+const KIND_WORD = { restaurant: 'Restoran', fast_food: 'Makanan cepat saji', cafe: 'Kafe', hotel: 'Hotel', hostel: 'Penginapan', guest_house: 'Penginapan', attraction: 'Tempat wisata', viewpoint: 'Titik pemandangan', museum: 'Museum', park: 'Taman', place_of_worship: 'Tempat ibadah', temple: 'Kuil', station: 'Stasiun', aerodrome: 'Bandara', bus_stop: 'Halte', bus_station: 'Terminal bus', supermarket: 'Supermarket', mall: 'Mal', marketplace: 'Pasar', hospital: 'Rumah sakit', pharmacy: 'Apotek', bank: 'Bank', toilets: 'Toilet', peak: 'Puncak', water: 'Danau' };
+const KEY_WORD = { shop: 'Toko', tourism: 'Wisata', historic: 'Bersejarah', railway: 'Kereta', highway: 'Jalan', building: 'Bangunan', place: 'Wilayah' };
+function metres(a, b, c, d) { const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.round(Math.hypot(x, y) * 6371000); }
+const far = m => m < 1000 ? m + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km';
+// openstreetmap.org diblokir di China, jadi pindah ke sumber lain kalau 5 detik tidak ada gambar.
+function baseMap(m) {
+  const src = [['https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', '© OpenStreetMap © CARTO'], ['https://tile.openstreetmap.org/{z}/{x}/{y}.png', '© OpenStreetMap']];
+  const use = i => { let ok = false; const l = L.tileLayer(src[i][0], { maxZoom: 19, attribution: src[i][1] }).addTo(m); l.once('tileload', () => { ok = true; }); if (src[i + 1]) setTimeout(() => { if (!ok && m._container?.isConnected) { l.remove(); use(i + 1); } }, 5000); };
+  use(0);
+}
+// Ambil GPS beberapa detik dan pakai yang paling akurat.
+function locate(onStep) {
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej({ code: 0 });
+    let best = null, end; const stop = e => { navigator.geolocation.clearWatch(w); clearTimeout(end); best ? res(best) : rej(e || { code: 3 }); };
+    const w = navigator.geolocation.watchPosition(p => { const c = p.coords; if (!best || c.accuracy < best.acc) { if (!best) { clearTimeout(end); end = setTimeout(stop, 7000); } best = { lat: c.latitude, lon: c.longitude, acc: Math.round(c.accuracy) }; onStep(best.acc); } if (best.acc <= 15) stop(); }, e => { if (e.code === 1 || !best) stop(e); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    end = setTimeout(stop, 21000);
+  });
+}
+// Tempat di sekitar titik (data OpenStreetMap lewat Photon), terdekat dulu; jalan dan wilayah di belakang.
+async function nearby(lat, lon) {
+  const r = await fetch('https://photon.komoot.io/reverse?limit=15&radius=0.5&lang=en&lat=' + lat.toFixed(6) + '&lon=' + lon.toFixed(6), { signal: AbortSignal.timeout(9000) });
+  if (!r.ok) throw new Error(r.status);
+  const seen = new Set(), low = x => ['highway', 'place', 'boundary'].includes(x.key) ? 1 : 0;
+  return ((await r.json()).features || []).map(f => { const q = f.properties || {}, [x, y] = f.geometry.coordinates; return { name: q.name, key: q.osm_key, word: KIND_WORD[q.osm_value] || KEY_WORD[q.osm_key] || '', lat: y, lon: x, m: metres(lat, lon, y, x) }; })
+    .filter(x => x.name && !seen.has(x.name) && seen.add(x.name)).sort((a, b) => low(a) - low(b) || a.m - b.m).slice(0, 8);
+}
+// Nama wilayah saja, untuk cadangan. Layanan ini hanya boleh dipakai untuk posisi perangkat saat ini.
+async function area(lat, lon) {
+  const j = await (await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=id&latitude=' + lat + '&longitude=' + lon, { signal: AbortSignal.timeout(9000) })).json();
+  return j.locality || j.city || '';
+}
+const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.200-7-11a7 7 0 0 1 14 0c0 4.800-7 11-7 11z"/><circle cx="12" cy="10" r="2.500"/></svg>';
+
+function logView(id) {
+  tabs('catat');
+  const trips = [...upcoming(), ...finished()], t = trips.find(x => x.id === id) || trips[0];
+  if (!t) return set('<h1>Catat tempat</h1><div class="card empty" style="margin-top:16px"><h3>Belum ada trip</h3><p class="muted small" style="margin:6px 0 14px">Catatan tempat disimpan di dalam trip.</p><a class="btn" href="#/edit/new">+ Tambah trip</a></div>');
+  const list = [...logsOf(t)].sort((a, b) => b.at - a.at), dayOf = x => new Date(x.at).toLocaleDateString('id-ID', { timeZone: x.zone, weekday: 'long', day: 'numeric', month: 'short' }), days = [...new Set(list.map(dayOf))];
+  set(`
+  <p class="small muted" style="font-weight:600">${esc(t.name)}</p><h1>Catat tempat</h1>
+  <div class="stack" style="margin-top:14px">
+    ${trips.length > 1 ? `<div><label for="ltrip">Trip</label><select id="ltrip">${trips.map(x => `<option value="${esc(x.id)}"${x === t ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+    <button class="btn here" id="here">${PIN}<span>Catat tempat saya sekarang</span></button>
+    <p class="note" id="heremsg" role="status">Posisi, tanggal, dan jam dicatat otomatis. Nama tempatnya bisa diperbaiki.</p>
+    ${days.map(d => `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">${d}</p><div class="list">${list.filter(x => dayOf(x) === d).map(x => { const l = t.legs.find(y => y.id === x.leg); return `<button class="row logrow" data-log="${x.id}"><b class="time">${new Date(x.at).toLocaleTimeString('id-ID', { timeZone: x.zone, hour: '2-digit', minute: '2-digit' })}</b><span class="grow"><b>${esc(x.name)}</b><span class="small muted">${esc(l ? l.city : 'Tanpa kota')}${x.lat == null ? ' · tanpa GPS' : ''}</span></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5F6670" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`; }).join('')}</div></div>`).join('')}
+    ${list.length ? `<a class="btn ghost" href="#/rekap/${t.id}">Lihat di peta</a>` : ''}
+  </div>`);
+  const redraw = () => { const y = window.scrollY; logView(t.id); window.scrollTo(0, y); }, sel = document.getElementById('ltrip');
+  if (sel) sel.onchange = () => go('#/catat/' + sel.value);
+  document.querySelectorAll('[data-log]').forEach(b => b.onclick = () => logSheet(t, logsOf(t).find(x => x.id === b.dataset.log), false, redraw));
+  const btn = document.getElementById('here'), msg = document.getElementById('heremsg');
+  btn.onclick = async () => {
+    const at = Date.now(); btn.disabled = true; btn.querySelector('span').textContent = 'Mencari posisi…';
+    let g = null, why = '';
+    try { g = await locate(acc => { msg.textContent = 'Akurasi sementara ±' + acc + ' m…'; }); }
+    catch (e) { why = e.code === 1 ? 'Izin lokasi belum aktif. Buka Pengaturan iPhone → Privasi & Keamanan → Layanan Lokasi → Situs Web Safari, pilih "Saat Digunakan".' : 'Posisi belum didapat. Coba di tempat terbuka.'; }
+    if (!location.hash.startsWith('#/catat')) return;
+    const near = g && [...t.legs].sort((a, b) => metres(g.lat, g.lon, a.lat, a.lon) - metres(g.lat, g.lon, b.lat, b.lon))[0];
+    logSheet(t, { id: uid(), at, zone: zoneNow(), name: '', lat: g?.lat ?? null, lon: g?.lon ?? null, acc: g?.acc ?? null, leg: (legToday(t) || near || t.legs[0])?.id || '', place: '' }, true, redraw, why);
+    redraw();
+  };
+}
+function logSheet(t, x, isNew, redraw, why = '') {
+  const old = { ...x }; let { lat, lon, acc } = x, typed = !isNew, picked = false, run = 0, view = null;
+  const wall = new Intl.DateTimeFormat('sv-SE', { timeZone: x.zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(x.at).split(' ');
+  const d = sheet(`<h2>${isNew ? 'Catat tempat' : 'Ubah catatan'}</h2>
+    ${why ? `<p class="small" style="color:#A61E1E;font-weight:600">${esc(why)} Anda tetap bisa menulis nama tempatnya.</p>` : ''}
+    <div><label for="lgn">Nama tempat</label><input id="lgn" maxlength="120" autocomplete="off" placeholder="Tulis nama tempat" value="${esc(x.name)}"></div>
+    ${lat == null ? '' : `<div class="pinmap"><div id="lgmap"></div><span class="pin">${PIN}</span></div><p class="note" id="lgacc"></p>
+    <div><div class="between" style="align-items:center"><label style="margin:0">Tempat di sekitar pin</label><button type="button" class="btn ghost" style="padding:0 12px" id="lgfind">Cari lagi</button></div><div class="results" id="lgres" role="status"></div></div>`}
+    <div class="two"><div><label for="lgd">Tanggal</label><input id="lgd" type="date" value="${wall[0]}"></div><div><label for="lgt">Jam</label><input id="lgt" type="time" value="${wall[1]}"></div></div>
+    <div><label for="lgl">Kota</label><select id="lgl">${t.legs.map(l => `<option value="${l.id}"${l.id === x.leg ? ' selected' : ''}>${esc(legName(t, l))}</option>`).join('')}<option value=""${t.legs.some(l => l.id === x.leg) ? '' : ' selected'}>Tanpa kota</option></select></div>
+    <div id="lgpbox"><label for="lgp">Masukkan ke daftar tempat</label><select id="lgp"></select></div>
+    ${isNew ? '' : '<button type="button" class="btn danger" data-rm>Hapus catatan</button>'}`, box => {
+    const v = i => box.querySelector('#' + i).value.trim(), name = v('lgn'); if (!name) { box.querySelector('#lgn').focus(); return false; }
+    if (!v('lgd') || !v('lgt')) return false;
+    const same = v('lgd') === wall[0] && v('lgt') === wall[1], leg = t.legs.find(l => l.id === v('lgl')), want = leg ? v('lgp') : '';
+    detach(t, old, want);
+    Object.assign(x, { name, lat, lon, acc, at: same ? x.at : zoned(v('lgd'), v('lgt'), x.zone), leg: leg?.id || '', place: '' });
+    if (leg) {
+      let q = leg.places.find(y => y.id === want);
+      if (!q) { q = { id: uid(), name, made: x.id }; leg.places.push(q); }
+      if (q.made === x.id) q.name = name;
+      Object.assign(q, { done: true, doneAt: x.at, zone: x.zone }); if (lat != null) Object.assign(q, { lat, lon });
+      x.place = q.id;
+    }
+    if (isNew) logsOf(t).push(x); save(); redraw();
+  });
+  const $s = s => d.querySelector(s), nameIn = $s('#lgn'); nameIn.oninput = () => { typed = !!nameIn.value.trim(); };
+  const places = () => { const l = t.legs.find(y => y.id === $s('#lgl').value); $s('#lgpbox').hidden = !l; $s('#lgp').innerHTML = `<option value="">+ Tempat baru dengan nama di atas</option>` + (l ? l.places.map(q => `<option value="${q.id}"${q.id === x.place ? ' selected' : ''}>${esc(q.name)}${q.done ? ' ✓' : ''}</option>`).join('') : ''); };
+  places(); $s('#lgl').onchange = places;
+  $s('#lgp').onchange = e => { const q = t.legs.flatMap(l => l.places).find(y => y.id === e.target.value); if (q) { nameIn.value = q.name; typed = true; } };
+  if (!isNew) $s('[data-rm]').onclick = () => { if (confirm('Hapus catatan ' + x.name + '?')) { detach(t, x, ''); t.logs = t.logs.filter(y => y !== x); save(); d.close(); redraw(); } };
+  if (lat == null) return;
+  const accText = () => { $s('#lgacc').textContent = picked ? 'Pin sudah digeser. Geser peta lagi kalau belum tepat.' : 'Akurasi GPS ±' + acc + ' m. Geser peta sampai pin tepat di tempatnya.'; };
+  accText();
+  const find = async first => {
+    const me = ++run, res = $s('#lgres'); res.innerHTML = '<p class="small muted">Mencari nama tempat…</p>';
+    const [a, b] = await Promise.allSettled([nearby(lat, lon), first ? area(lat, lon) : Promise.reject()]);
+    if (me !== run || !d.isConnected) return;
+    const got = a.value || [], zone = b.value || '';
+    if (!typed) nameIn.value = got[0] && got[0].m <= Math.max(150, acc || 0) ? got[0].name : zone;
+    res.innerHTML = got.map((c, i) => `<button type="button" data-c="${i}">${esc(c.name)}<span class="muted small"> · ${c.word ? c.word + ' · ' : ''}${far(c.m)}</span></button>`).join('') + (zone ? `<button type="button" data-z>${esc(zone)}<span class="muted small"> · Wilayah</span></button>` : '')
+      || `<p class="small muted">${a.status === 'rejected' ? 'Nama tempat belum bisa diambil (internet?). Posisi tetap tersimpan. Tulis namanya sendiri, atau buka catatan ini nanti dan ketuk Cari lagi.' : 'Tidak ada tempat bernama di dekat sini. Tulis namanya sendiri.'}</p>`;
+    res.querySelectorAll('[data-c]').forEach(k => k.onclick = () => { const c = got[+k.dataset.c]; nameIn.value = c.name; typed = true; lat = c.lat; lon = c.lon; picked = true; accText(); view?.setView([lat, lon], view.getZoom()); });
+    const z = res.querySelector('[data-z]'); if (z) z.onclick = () => { nameIn.value = zone; typed = true; };
+  };
+  $s('#lgfind').onclick = () => find(false);
+  if (window.L) {
+    view = L.map('lgmap', { zoomControl: true, attributionControl: true }).setView([lat, lon], 17); baseMap(view); setTimeout(() => view?.invalidateSize(), 50);
+    let wait; view.on('dragend', () => { const c = view.getCenter(); lat = c.lat; lon = c.lng; picked = true; accText(); clearTimeout(wait); wait = setTimeout(() => find(false), 700); });
+    d.addEventListener('close', () => { clearTimeout(wait); view.remove(); view = null; });
+  }
+  if (isNew) find(true); else $s('#lgres').innerHTML = '<p class="small muted">Ketuk Cari lagi untuk melihat nama tempat di sekitar pin.</p>';
+}
+// Lepas catatan dari tempat lama. Tempat yang dibuat oleh catatan ini ikut dihapus.
+function detach(t, x, keep) {
+  if (!x.place || x.place === keep) return;
+  const l = t.legs.find(y => y.places.some(q => q.id === x.place)); if (!l) return;
+  const q = l.places.find(y => y.id === x.place), other = logsOf(t).some(y => y.id !== x.id && y.place === q.id);
+  if (other) return;
+  if (q.made === x.id) l.places = l.places.filter(y => y !== q); else Object.assign(q, { done: false, doneAt: null });
+}
+
 // ---------- Router ----------
 const go = h => { location.hash = h; };
 function route() {
@@ -719,6 +850,7 @@ function route() {
   if (a === 'edit' && b) return editView(b);
   if (a === 'tampilan') return looksView();
   if (a === 'checklist') return packView(b);
+  if (a === 'catat') return logView(b);
   if (a === 'cuaca') return weatherView();
   if (a === 'rekap' && b) return recap(b);
   if (a === 'rekap') return recapList();
