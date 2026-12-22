@@ -175,7 +175,7 @@ function tipFor(w, city) {
 const $app = document.getElementById('app');
 let timer = null, roller = null;
 const set = html => { $app.innerHTML = html; window.scrollTo(0, 0); };
-function tabs(name) { document.querySelectorAll('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === name)); }
+function tabs(name) { document.body.dataset.bg = name; document.querySelectorAll('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === name)); }
 function parts(ms) { let s = Math.max(0, Math.floor(ms / 1000)); const d = Math.floor(s / 86400); s -= d * 86400; const h = Math.floor(s / 3600); s -= h * 3600; const m = Math.floor(s / 60); return [d, h, m, s - m * 60]; }
 const p2 = n => String(n).padStart(2, '0');
 function tick() {

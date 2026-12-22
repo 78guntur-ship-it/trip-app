@@ -148,3 +148,17 @@ input[type=date], input[type=time] { -webkit-appearance: none; appearance: none;
 .pin { position: absolute; left: 50%; top: 50%; z-index: 1; transform: translate(-50%, -88%); pointer-events: none; color: #fff; }
 .pin svg { width: 44px; height: 44px; fill: var(--accent); display: block; }
 .sheet .results button { background: #fff; min-height: 44px; }
+/* Wallpaper tiap halaman */
+html { background: var(--bg); }
+body[data-bg] { background: none; }
+body[data-bg]::before, body[data-bg]::after { content: ""; position: fixed; inset: 0; pointer-events: none; }
+body[data-bg]::before { z-index: -2; background: center bottom / cover no-repeat; transform: translateZ(0); }
+body[data-bg]::after { z-index: -1; background: linear-gradient(#ffffffe8 0, #ffffffd0 80px, #ffffff66 190px, #ffffff1a 360px, #fff0 520px); }
+body[data-bg=trip]::before { background-image: url(bg/trip.svg); }
+body[data-bg=checklist]::before { background-image: url(bg/checklist.svg); }
+body[data-bg=catat]::before { background-image: url(bg/catat.svg); }
+body[data-bg=cuaca]::before { background-image: url(bg/cuaca.svg); }
+body[data-bg=rekap]::before { background-image: url(bg/rekap.svg); }
+main .stack>.note:not(.card *), main>.note:not(.card *), main .stack>div>label:first-child:not(.card *), main .stack>div>p.small.muted:not(.card *), main>p.small.muted:not(:first-child):not(.card *), main .stack>p.small.muted:not(.card *) { background: #ffffffe0; color: #3a3f47; border-radius: 10px; padding: 5px 10px; width: fit-content; }
+main .btn.line { background: #fffffff0; }
+main .stack > h3, main .stack > div > h3:first-child:not(.card *) { background: #ffffffe0; border-radius: 10px; padding: 5px 10px; width: fit-content; }
