@@ -748,6 +748,23 @@ async function area(lat, lon) {
   const j = await (await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=id&latitude=' + lat + '&longitude=' + lon, { signal: AbortSignal.timeout(9000) })).json();
   return j.locality || j.city || '';
 }
+// Peta di China daratan memakai GCJ-02 (digeser dari GPS). Rumus konversi yang umum dipakai; di luar China dibiarkan.
+function gcj02(lat, lon) {
+  const hkmo = lat > 22.1 && lat < 22.56 && lon > 113.52 && lon < 114.45;
+  if (hkmo || lon < 73.66 || lon > 135.05 || lat < 18 || lat > 53.55) return [lat, lon];
+  const P = Math.PI, a = 6378245, ee = 0.00669342162296594323, x = lon - 105, y = lat - 35, s = v => Math.sin(v * P);
+  const c = (20 * s(6 * x) + 20 * s(2 * x)) * 2 / 3;
+  let dy = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x)) + c + (20 * s(y) + 40 * s(y / 3)) * 2 / 3 + (160 * s(y / 12) + 320 * s(y / 30)) * 2 / 3;
+  let dx = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x)) + c + (20 * s(x) + 40 * s(x / 3)) * 2 / 3 + (150 * s(x / 12) + 300 * s(x / 30)) * 2 / 3;
+  const r = lat / 180 * P, m = 1 - ee * Math.sin(r) ** 2, q = Math.sqrt(m);
+  dy = dy * 180 / (a * (1 - ee) / (m * q) * P); dx = dx * 180 / (a / q * Math.cos(r) * P);
+  return [lat + dy, lon + dx];
+}
+function mapLinks(lat, lon, name) {
+  const [y, x] = gcj02(lat, lon), n = encodeURIComponent(name || 'Tempat saya');
+  return ['https://maps.apple.com/?ll=' + y.toFixed(6) + ',' + x.toFixed(6) + '&q=' + n,
+    'https://uri.amap.com/marker?position=' + lon.toFixed(6) + ',' + lat.toFixed(6) + '&name=' + n + '&coordinate=wgs84&callnative=1'];
+}
 const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.200-7-11a7 7 0 0 1 14 0c0 4.800-7 11-7 11z"/><circle cx="12" cy="10" r="2.500"/></svg>';
 
 function logView(id) {
@@ -786,6 +803,7 @@ function logSheet(t, x, isNew, redraw, why = '') {
     ${why ? `<p class="small" style="color:#A61E1E;font-weight:600">${esc(why)} Anda tetap bisa menulis nama tempatnya.</p>` : ''}
     <div><label for="lgn">Nama tempat</label><input id="lgn" maxlength="120" autocomplete="off" placeholder="Tulis nama tempat" value="${esc(x.name)}"></div>
     ${lat == null ? '' : `<div class="pinmap"><div id="lgmap"></div><span class="pin">${PIN}</span></div><p class="note" id="lgacc"></p>
+    <div class="two"><a class="btn ghost" id="lgapple" target="_blank" rel="noopener">Apple Maps ↗</a><a class="btn ghost" id="lgamap" target="_blank" rel="noopener">Amap ↗</a></div>
     <div><div class="between" style="align-items:center"><label style="margin:0">Tempat di sekitar pin</label><button type="button" class="btn ghost" style="padding:0 12px" id="lgfind">Cari lagi</button></div><div class="results" id="lgres" role="status"></div></div>`}
     <div class="two"><div><label for="lgd">Tanggal</label><input id="lgd" type="date" value="${wall[0]}"></div><div><label for="lgt">Jam</label><input id="lgt" type="time" value="${wall[1]}"></div></div>
     <div><label for="lgl">Kota</label><select id="lgl">${t.legs.map(l => `<option value="${l.id}"${l.id === x.leg ? ' selected' : ''}>${esc(legName(t, l))}</option>`).join('')}<option value=""${t.legs.some(l => l.id === x.leg) ? '' : ' selected'}>Tanpa kota</option></select></div>
@@ -813,6 +831,9 @@ function logSheet(t, x, isNew, redraw, why = '') {
   if (lat == null) return;
   const accText = () => { $s('#lgacc').textContent = picked ? 'Pin sudah digeser. Geser peta lagi kalau belum tepat.' : 'Akurasi GPS ±' + acc + ' m. Geser peta sampai pin tepat di tempatnya.'; };
   accText();
+  // Tautan dibuat saat diketuk/disentuh supaya mengikuti pin dan nama terbaru.
+  const links = () => { const [ap, am] = mapLinks(lat, lon, nameIn.value.trim()); $s('#lgapple').href = ap; $s('#lgamap').href = am; };
+  links(); ['#lgapple', '#lgamap'].forEach(s => ['pointerdown', 'click'].forEach(ev => $s(s).addEventListener(ev, links)));
   const find = async first => {
     const me = ++run, res = $s('#lgres'); res.innerHTML = '<p class="small muted">Mencari nama tempat…</p>';
     const [a, b] = await Promise.allSettled([nearby(lat, lon), first ? area(lat, lon) : Promise.reject()]);
