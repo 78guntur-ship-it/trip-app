@@ -195,3 +195,6 @@ dialog.viewer { position: fixed; inset: 0; width: 100%; height: 100%; max-width:
 .thumbs.big { justify-content: center; margin: 0; }
 .thumbs.big img { width: 224px; height: 224px; }
 .minimap { height: 180px; border-radius: 14px; overflow: hidden; flex: none; background: var(--line); }
+.mapwrap { position: relative; isolation: isolate; flex: none; }
+.maplink { position: absolute; inset: 0; z-index: 1000; display: flex; align-items: flex-start; justify-content: flex-end; padding: 8px; text-decoration: none; }
+.maplink span { background: #000b; color: #fff; border-radius: 10px; padding: 6px 10px; font-size: calc(12px * var(--fb)); font-weight: 600; }

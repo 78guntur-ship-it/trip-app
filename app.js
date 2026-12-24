@@ -1095,7 +1095,7 @@ function readSheet({ title, meta, text, tags = [], photos = [], point, onEdit })
   const d = document.createElement('dialog'); d.className = 'sheet read';
   d.innerHTML = `<div class="stack"><p class="small muted">${esc(meta)}</p><h2>${esc(title)}</h2>
     ${text ? `<p class="rtext">${esc(text)}</p>` : ''}${tags.length ? `<p class="small dtags">${tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}
-    ${point ? `<div class="minimap" id="rmap"></div><div class="three">${mapLinks(point.lat, point.lon, title).map((u, i) => `<a class="btn ghost" href="${u}" target="_blank" rel="noopener">${['Apple', 'Google', 'Amap'][i]} ↗</a>`).join('')}</div>` : ''}
+    ${point ? `<div class="mapwrap"><div class="minimap" id="rmap"></div><a class="maplink" href="${mapLinks(point.lat, point.lon, title)[inChina(point.lat, point.lon) ? 2 : 0]}" target="_blank" rel="noopener" aria-label="Buka peta ${esc(title)}"><span>Buka di ${inChina(point.lat, point.lon) ? 'Amap' : 'Apple Maps'} ↗</span></a></div><div class="three">${mapLinks(point.lat, point.lon, title).map((u, i) => `<a class="btn ghost" href="${u}" target="_blank" rel="noopener">${['Apple', 'Google', 'Amap'][i]} ↗</a>`).join('')}</div>` : ''}
     ${photos.length ? `<div class="thumbs big">${photos.map(i => `<img data-photo="${esc(i)}" alt="Foto">`).join('')}</div>` : ''}
     <div class="two"><button type="button" class="btn cancel" data-x>Tutup</button><button type="button" class="btn" data-edit-this>Edit</button></div></div>`;
   document.body.appendChild(d); d.onclose = () => d.remove();
