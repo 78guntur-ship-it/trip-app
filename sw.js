@@ -1,5 +1,5 @@
 // Simpan app agar bisa dibuka offline. Data cuaca, nama tempat, dan gambar peta selalu dari internet.
-const CACHE = 'trip-shell-v7';
+const CACHE = 'trip-shell-v8';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'kalender.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'vendor/leaflet.css', 'vendor/leaflet.js', 'bg/trip.svg', 'bg/checklist.svg', 'bg/catat.svg', 'bg/cuaca.svg', 'bg/rekap.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
