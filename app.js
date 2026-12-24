@@ -1053,6 +1053,43 @@ function diarySheet(t, entry, redraw, pickTrip) {
   if (entry) d.querySelector('[data-rm]').onclick = () => { if (!confirm('Hapus diary ' + e.title + '?')) return; t.diary = t.diary.filter(x => x !== e); dropPhotos([e]); save(); d.close(); redraw(); };
 }
 
+// ---------- Lihat foto penuh ----------
+// Cubit untuk memperbesar, geser untuk berpindah bagian, ketuk dua kali untuk perbesar/kembali.
+function viewPhotos(srcs, at) {
+  const d = document.createElement('dialog'); d.className = 'viewer';
+  d.innerHTML = `<img alt="Foto ukuran penuh" draggable="false"><button type="button" class="vclose" aria-label="Tutup">×</button>${srcs.length > 1 ? '<button type="button" class="vprev" aria-label="Foto sebelumnya">‹</button><button type="button" class="vnext" aria-label="Foto berikutnya">›</button>' : ''}`;
+  document.body.appendChild(d); d.onclose = () => d.remove();
+  const img = d.querySelector('img'), pts = new Map(); let k = 1, x = 0, y = 0, tap = 0, moved = 0;
+  const paint = () => { if (k <= 1) { k = 1; x = y = 0; } const mx = innerWidth * (k - 1) / 2, my = innerHeight * (k - 1) / 2; x = Math.max(-mx, Math.min(mx, x)); y = Math.max(-my, Math.min(my, y)); img.style.transform = `translate(${x}px,${y}px) scale(${k})`; };
+  const show = i => { at = (i + srcs.length) % srcs.length; img.src = srcs[at]; k = 1; paint(); };
+  // Perbesar dengan titik (px, py) di layar tetap di bawah jari.
+  const zoom = (to, px, py) => { to = Math.max(1, Math.min(6, to)); const cx = px - innerWidth / 2, cy = py - innerHeight / 2; x = cx - (cx - x) * to / k; y = cy - (cy - y) * to / k; k = to; paint(); };
+  const two = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+  img.onpointerdown = e => { img.setPointerCapture(e.pointerId); if (!pts.size) moved = 0; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); };
+  img.onpointermove = e => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    const before = pts.size === 2 && two(), dx = e.clientX - p.x, dy = e.clientY - p.y;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved += Math.abs(dx) + Math.abs(dy);
+    if (before) { const now = two(); x += now.x - before.x; y += now.y - before.y; zoom(k * now.d / (before.d || 1), now.x, now.y); moved += 99; }
+    else if (pts.size === 1 && k > 1) { x += dx; y += dy; paint(); }
+  };
+  img.onpointerup = img.onpointercancel = e => {
+    pts.delete(e.pointerId);
+    if (pts.size || moved > 10 || e.type === 'pointercancel') return;
+    if (Date.now() - tap < 300) { zoom(k > 1 ? 1 : 3, e.clientX, e.clientY); tap = 0; } else tap = Date.now();
+  };
+  d.querySelector('.vclose').onclick = () => d.close();
+  if (srcs.length > 1) { d.querySelector('.vprev').onclick = () => show(at - 1); d.querySelector('.vnext').onclick = () => show(at + 1); }
+  show(at); d.showModal();
+}
+// Ketuk foto kecil di mana saja untuk membukanya, tanpa ikut membuka catatannya.
+document.addEventListener('click', e => {
+  const i = e.target.closest?.('.thumbs img'); if (!i || !i.src) return;
+  e.preventDefault(); e.stopPropagation();
+  const all = [...i.closest('.thumbs').querySelectorAll('img')].filter(n => n.src);
+  viewPhotos(all.map(n => n.src), all.indexOf(i));
+}, true);
+
 // ---------- Router ----------
 const go = h => { location.hash = h; };
 function route() {
@@ -1069,7 +1106,7 @@ function route() {
   if (a === 'rekap') return recapList();
   return home();
 }
-window.addEventListener('hashchange', () => { document.querySelectorAll('dialog.sheet').forEach(d => d.close()); route(); });
+window.addEventListener('hashchange', () => { document.querySelectorAll('dialog.sheet, dialog.viewer').forEach(d => d.close()); route(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { route(); remindCheck(); } });
 route();
 remindCheck(); setInterval(remindCheck, 20000);
