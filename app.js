@@ -838,7 +838,7 @@ function logView(id) {
   showPhotos(document.querySelector('main'));
   const redraw = () => { const y = window.scrollY; logView(t.id); window.scrollTo(0, y); }, sel = document.getElementById('ltrip');
   if (sel) sel.onchange = () => go('#/catat/' + sel.value);
-  document.querySelectorAll('[data-log]').forEach(b => b.onclick = () => logSheet(t, logsOf(t).find(x => x.id === b.dataset.log), false, redraw));
+  document.querySelectorAll('[data-log]').forEach(b => b.onclick = () => readLog(t, logsOf(t).find(x => x.id === b.dataset.log), redraw));
   const btn = document.getElementById('here'), msg = document.getElementById('heremsg');
   document.getElementById('manual').onclick = () => logSheet(t, { id: uid(), at: Date.now(), zone: zoneNow(), name: '', lat: null, lon: null, acc: null, leg: (legToday(t) || t.legs[0])?.id || '', place: '' }, true, redraw);
   btn.onclick = async () => {
@@ -1021,7 +1021,7 @@ function diaryView(sel) {
     $('dlist').innerHTML = got.map(({ t, e }) => `<button type="button" class="card dentry" data-d="${e.id}"><span class="small muted">${fmt(e.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}${one ? '' : ' · ' + esc(t.name)}</span><b>${esc(e.title)}</b>${e.text ? `<span class="small dtext">${esc(e.text)}</span>` : ''}${e.tags.length ? `<span class="small dtags">${e.tags.map(g => '#' + esc(g)).join(' ')}</span>` : ''}${extras([{ photos: e.photos }])}</button>`).join('')
       || `<p class="note">${rows.length ? 'Tidak ada yang cocok.' : 'Belum ada tulisan.'}</p>`;
     showPhotos($('dlist'));
-    $('dlist').querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const r = got.find(x => x.e.id === b.dataset.d); diarySheet(r.t, r.e, redraw); });
+    $('dlist').querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const r = got.find(x => x.e.id === b.dataset.d); readDiary(r.t, r.e, redraw); });
   };
   const tags = [...new Set(rows.flatMap(r => r.e.tags))].sort();
   $('dtags').innerHTML = tags.map(g => `<button type="button" data-g="${esc(g)}" aria-pressed="${diaryQ === '#' + g}">#${esc(g)}</button>`).join('');
@@ -1089,6 +1089,21 @@ document.addEventListener('click', e => {
   const all = [...i.closest('.thumbs').querySelectorAll('img')].filter(n => n.src);
   viewPhotos(all.map(n => n.src), all.indexOf(i));
 }, true);
+
+// ---------- Menu baca ----------
+function readSheet({ title, meta, text, tags = [], photos = [], onEdit }) {
+  const d = document.createElement('dialog'); d.className = 'sheet read';
+  d.innerHTML = `<div class="stack"><p class="small muted">${esc(meta)}</p><h2>${esc(title)}</h2>
+    ${text ? `<p class="rtext">${esc(text)}</p>` : ''}${tags.length ? `<p class="small dtags">${tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}
+    ${photos.length ? `<div class="thumbs big">${photos.map(i => `<img data-photo="${esc(i)}" alt="Foto">`).join('')}</div>` : ''}
+    <div class="two"><button type="button" class="btn cancel" data-x>Tutup</button><button type="button" class="btn" data-edit-this>Edit</button></div></div>`;
+  document.body.appendChild(d); d.onclose = () => d.remove();
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('[data-edit-this]').onclick = () => { d.close(); onEdit(); };
+  d.showModal(); d.scrollTop = 0; showPhotos(d);
+}
+const readLog = (t, x, redraw) => { const l = t.legs.find(y => y.id === x.leg); readSheet({ title: x.name, meta: stamp(x.at, x.zone) + ' · ' + (l ? l.city : 'Tanpa kota'), text: x.desc, photos: x.photos, onEdit: () => logSheet(t, x, false, redraw) }); };
+const readDiary = (t, e, redraw) => readSheet({ title: e.title, meta: fmt(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + t.name, text: e.text, tags: e.tags, photos: e.photos, onEdit: () => diarySheet(t, e, redraw) });
 
 // ---------- Router ----------
 const go = h => { location.hash = h; };

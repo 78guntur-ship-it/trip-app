@@ -190,3 +190,7 @@ dialog.viewer { position: fixed; inset: 0; width: 100%; height: 100%; max-width:
 .viewer .vclose { top: calc(12px + env(safe-area-inset-top)); right: 12px; }
 .viewer .vprev, .viewer .vnext { bottom: calc(20px + env(safe-area-inset-bottom)); }
 .viewer .vprev { left: 20px; } .viewer .vnext { right: 20px; }
+.rtext { white-space: pre-wrap; overflow-wrap: anywhere; }
+.read h2 { overflow-wrap: anywhere; }
+.thumbs.big { justify-content: center; margin: 0; }
+.thumbs.big img { width: 224px; height: 224px; }
