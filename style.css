@@ -194,3 +194,4 @@ dialog.viewer { position: fixed; inset: 0; width: 100%; height: 100%; max-width:
 .read h2 { overflow-wrap: anywhere; }
 .thumbs.big { justify-content: center; margin: 0; }
 .thumbs.big img { width: 224px; height: 224px; }
+.minimap { height: 180px; border-radius: 14px; overflow: hidden; flex: none; background: var(--line); }

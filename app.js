@@ -1091,18 +1091,29 @@ document.addEventListener('click', e => {
 }, true);
 
 // ---------- Menu baca ----------
-function readSheet({ title, meta, text, tags = [], photos = [], onEdit }) {
+function readSheet({ title, meta, text, tags = [], photos = [], point, onEdit }) {
   const d = document.createElement('dialog'); d.className = 'sheet read';
   d.innerHTML = `<div class="stack"><p class="small muted">${esc(meta)}</p><h2>${esc(title)}</h2>
     ${text ? `<p class="rtext">${esc(text)}</p>` : ''}${tags.length ? `<p class="small dtags">${tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}
+    ${point ? `<div class="minimap" id="rmap"></div><div class="three">${mapLinks(point.lat, point.lon, title).map((u, i) => `<a class="btn ghost" href="${u}" target="_blank" rel="noopener">${['Apple', 'Google', 'Amap'][i]} ↗</a>`).join('')}</div>` : ''}
     ${photos.length ? `<div class="thumbs big">${photos.map(i => `<img data-photo="${esc(i)}" alt="Foto">`).join('')}</div>` : ''}
     <div class="two"><button type="button" class="btn cancel" data-x>Tutup</button><button type="button" class="btn" data-edit-this>Edit</button></div></div>`;
   document.body.appendChild(d); d.onclose = () => d.remove();
   d.querySelector('[data-x]').onclick = () => d.close();
   d.querySelector('[data-edit-this]').onclick = () => { d.close(); onEdit(); };
   d.showModal(); d.scrollTop = 0; showPhotos(d);
+  if (!point) return;
+  const box = d.querySelector('#rmap');
+  if (!window.L) return void (box.innerHTML = '<p class="small muted" style="padding:16px">Peta butuh internet.</p>');
+  // Peta diam (tidak bisa digeser) supaya menu baca tetap mudah di-scroll.
+  const china = useAmap([point]), at = toMap(china, point.lat, point.lon);
+  const m = L.map(box, { zoomControl: false, dragging: false, touchZoom: false, doubleClickZoom: false, scrollWheelZoom: false, boxZoom: false, keyboard: false, tap: false }).setView(at, 16);
+  baseMap(m, china);
+  L.circleMarker(at, { radius: 9, color: '#fff', weight: 3, fillColor: '#B8400C', fillOpacity: 1, interactive: false }).addTo(m);
+  setTimeout(() => m._container?.isConnected && m.invalidateSize(), 50);
+  d.addEventListener('close', () => m.remove());
 }
-const readLog = (t, x, redraw) => { const l = t.legs.find(y => y.id === x.leg); readSheet({ title: x.name, meta: stamp(x.at, x.zone) + ' · ' + (l ? l.city : 'Tanpa kota'), text: x.desc, photos: x.photos, onEdit: () => logSheet(t, x, false, redraw) }); };
+const readLog = (t, x, redraw) => { const l = t.legs.find(y => y.id === x.leg); readSheet({ title: x.name, meta: stamp(x.at, x.zone) + ' · ' + (l ? l.city : 'Tanpa kota'), text: x.desc, photos: x.photos, point: x.lat == null ? null : { lat: x.lat, lon: x.lon }, onEdit: () => logSheet(t, x, false, redraw) }); };
 const readDiary = (t, e, redraw) => readSheet({ title: e.title, meta: fmt(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + t.name, text: e.text, tags: e.tags, photos: e.photos, onEdit: () => diarySheet(t, e, redraw) });
 
 // ---------- Router ----------
