@@ -291,6 +291,7 @@ async function tripView(id) {
   </div>`);
   bindChecks(t, () => tripView(id));
   bindMoves(t, () => { const y = window.scrollY; tripView(id); window.scrollTo(0, y); });
+  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => placeSheet(t, b.dataset.edit, () => tripView(id)));
   document.querySelectorAll('[data-addplace]').forEach(b => b.onclick = () => {
     const name = prompt('Nama tempat (misalnya: Danau Erhai)'); if (!name) return;
     const l = t.legs.find(x => x.id === b.dataset.addplace); l.places.push({ id: uid(), name: name.trim(), done: false }); save(); tripView(id);
@@ -308,7 +309,7 @@ function legCard(t, l, i) {
     <div class="row"><span class="num">${i + 1}</span><div class="grow"><h3>${esc(l.city)}</h3><p class="small muted">${fmt(l.from, { weekday: 'short', day: 'numeric', month: 'short' })} – ${fmt(l.to, { weekday: 'short', day: 'numeric', month: 'short' })} · ${daysBetween(l.from, l.to)} malam</p></div>
     <button class="check${l.done ? ' on' : ''}" data-leg="${l.id}" aria-label="${l.done ? 'Sudah' : 'Tandai'} ${esc(l.city)} dikunjungi">${l.done ? CHECK : ''}</button></div>
     <div id="days-${l.id}"><p class="small muted">Memuat cuaca…</p></div>
-    <div>${l.places.map(p => `<div class="place${p.done ? ' done' : ''}"><span>${esc(p.name)}${p.done && p.doneAt ? `<small>${stamp(p.doneAt, p.zone)}</small>` : ''}</span><button class="check sm${p.done ? ' on' : ''}" data-place="${p.id}" data-of="${l.id}" aria-label="${p.done ? 'Sudah' : 'Tandai'} ${esc(p.name)}">${p.done ? CHECK : ''}</button></div>`).join('')}
+    <div>${l.places.map(p => `<div class="place${p.done ? ' done' : ''}"><button type="button" class="pedit" data-edit="${p.id}" aria-label="Ubah ${esc(p.name)}">${esc(p.name)}${p.done && p.doneAt ? `<small>${stamp(p.doneAt, p.zone)}</small>` : ''}</button><button class="check sm${p.done ? ' on' : ''}" data-place="${p.id}" data-of="${l.id}" aria-label="${p.done ? 'Sudah' : 'Tandai'} ${esc(p.name)}">${p.done ? CHECK : ''}</button></div>`).join('')}
     <div class="place"><button class="btn ghost" style="padding:0;min-height:40px" data-addplace="${l.id}">+ Tambah tempat</button></div></div>
   </div>`;
 }
@@ -322,6 +323,34 @@ function bindChecks(t, rerender) {
     if (p.done && phaseOf(t) === 'during') { const g = await here(); if (g) { p.lat = g.lat; p.lon = g.lon; } }
     save(); rerender();
   });
+}
+
+// Ubah nama, hari, jam, atau hapus satu tempat. Catatan GPS yang terhubung ikut disesuaikan.
+function placeSheet(t, pid, redraw) {
+  const l = t.legs.find(y => y.places.some(q => q.id === pid)); if (!l) return;
+  const p = l.places.find(q => q.id === pid), zone = p.zone || zoneNow();
+  const wall = p.done && p.doneAt ? new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(p.doneAt).split(' ') : ['', ''];
+  const linked = logsOf(t).filter(x => x.place === p.id).sort((a, b) => b.at - a.at);
+  const d = sheet(`<h2>Ubah tempat</h2>
+    <div><label for="pn">Nama tempat</label><input id="pn" maxlength="120" autocomplete="off" value="${esc(p.name)}"></div>
+    <div class="two"><div><label for="pd">Tanggal</label><input id="pd" type="date" value="${wall[0]}"></div><div><label for="pj">Jam</label><input id="pj" type="time" value="${wall[1]}"></div></div>
+    <p class="note">Isi tanggal dan jam kalau tempat ini sudah dikunjungi.</p>
+    <button type="button" class="btn danger" data-rm>Hapus tempat</button>`, box => {
+    const v = i => box.querySelector('#' + i).value.trim(), name = v('pn'), day = v('pd'), time = v('pj');
+    if (!name) { box.querySelector('#pn').focus(); return false; }
+    if (!day !== !time) { box.querySelector(day ? '#pj' : '#pd').focus(); return false; }
+    p.name = name; linked.forEach(x => x.name = name);
+    if (day !== wall[0] || time !== wall[1]) {
+      const at = day ? zoned(day, time, zone) : null;
+      Object.assign(p, { done: !!day, doneAt: at, zone });
+      if (at && linked[0]) linked[0].at = at;
+    }
+    save(); redraw();
+  });
+  d.querySelector('[data-rm]').onclick = () => {
+    if (!confirm('Hapus ' + p.name + '?' + (linked.length ? ' Catatannya di menu Catat ikut terhapus.' : ''))) return;
+    l.places = l.places.filter(q => q.id !== p.id); t.logs = logsOf(t).filter(x => x.place !== p.id); save(); d.close(); redraw();
+  };
 }
 
 function editView(id) {
@@ -437,6 +466,10 @@ function recap(id) {
   tabs('rekap');
   const t = S.trips.find(x => x.id === id); if (!t) return go('#/rekap');
   const s = stats(t), pins = [];
+  // Catatan tanpa kota tidak punya entri di daftar tempat, jadi ditampilkan terpisah.
+  const inPlace = new Set(t.legs.flatMap(l => l.places.map(p => p.id))), loose = logsOf(t).filter(x => !inPlace.has(x.place)).sort((a, b) => a.at - b.at);
+  loose.forEach(x => { if (x.lat != null) pins.push({ lat: x.lat, lon: x.lon, name: x.name }); });
+  const item = (attr, name, sub) => `<button type="button" class="row logrow" ${attr}><span class="grow"><b>${esc(name)}</b><span class="small muted">${sub}</span></span><span class="small muted">Ubah</span></button>`;
   t.legs.forEach(l => { if (l.done) pins.push({ lat: l.lat, lon: l.lon, name: l.city, big: true }); l.places.forEach(p => { if (p.done) pins.push({ lat: p.lat ?? l.lat, lon: p.lon ?? l.lon, name: p.name + ' · ' + l.city }); }); });
   set(`
   <div class="between" style="align-items:center"><a class="iconbtn" href="#/rekap" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a></div>
@@ -445,8 +478,13 @@ function recap(id) {
     <div id="map" role="img" aria-label="Peta ${pins.length} titik yang dikunjungi"></div>
     <div class="stats"><div><b>${s.days}</b><span class="small muted">hari</span></div><div><b>${s.cities}<span class="muted" style="font-size:calc(16px * var(--fh))">/${t.legs.length}</span></b><span class="small muted">kota</span></div><div><b>${s.places}${s.plan ? `<span class="muted" style="font-size:calc(16px * var(--fh))">/${s.plan}</span>` : ''}</b><span class="small muted">tempat dicentang</span></div></div>
     <div class="list">${t.legs.map(l => `<div class="row"><span class="check sm${l.done ? ' on' : ''}" aria-hidden="true">${l.done ? CHECK : ''}</span><b class="grow">${esc(l.city)}</b><span class="small muted">${fmt(l.from)}–${fmt(l.to)} · ${l.places.filter(p => p.done).length}/${l.places.length} tempat</span></div>`).join('')}</div>
+    ${t.legs.filter(l => l.places.length).map(l => `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">Tempat di ${esc(legName(t, l))}</p><div class="list">${[...l.places].sort((a, b) => (a.done ? a.doneAt : Infinity) - (b.done ? b.doneAt : Infinity)).map(p => item(`data-edit="${p.id}"`, p.name, p.done && p.doneAt ? stamp(p.doneAt, p.zone) : 'Belum dikunjungi')).join('')}</div></div>`).join('')}
+    ${loose.length ? `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">Tanpa kota</p><div class="list">${loose.map(x => item(`data-log="${x.id}"`, x.name, stamp(x.at, x.zone))).join('')}</div></div>` : ''}
     ${pins.length ? '' : '<p class="note">Peta akan terisi pin setelah kota atau tempat dicentang.</p>'}
   </div>`);
+  const redraw = () => { const y = window.scrollY; recap(id); window.scrollTo(0, y); };
+  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => placeSheet(t, b.dataset.edit, redraw));
+  document.querySelectorAll('[data-log]').forEach(b => b.onclick = () => logSheet(t, logsOf(t).find(x => x.id === b.dataset.log), false, redraw));
   if (window.L) {
     if (map) { map.remove(); map = null; }
     const pts = pins.length ? pins : t.legs.map(l => ({ lat: l.lat, lon: l.lon, name: l.city, ghost: true }));

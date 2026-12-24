@@ -162,3 +162,7 @@ body[data-bg=rekap]::before { background-image: url(bg/rekap.svg); }
 main .stack>.note:not(.card *), main>.note:not(.card *), main .stack>div>label:first-child:not(.card *), main .stack>div>p.small.muted:not(.card *), main>p.small.muted:not(:first-child):not(.card *), main .stack>p.small.muted:not(.card *) { background: #ffffffe0; color: #3a3f47; border-radius: 10px; padding: 5px 10px; width: fit-content; }
 main .btn.line { background: #fffffff0; }
 main .stack > h3, main .stack > div > h3:first-child:not(.card *) { background: #ffffffe0; border-radius: 10px; padding: 5px 10px; width: fit-content; }
+.pedit { appearance: none; border: 0; background: none; padding: 0; min-height: 40px; flex: 1; min-width: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pedit small { display: block; }
+.place.done .pedit { color: var(--muted); text-decoration: line-through; }
+.pedit small { text-decoration: none; display: inline-block; width: 100%; }
