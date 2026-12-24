@@ -349,7 +349,7 @@ function placeSheet(t, pid, redraw) {
   });
   d.querySelector('[data-rm]').onclick = () => {
     if (!confirm('Hapus ' + p.name + '?' + (linked.length ? ' Catatannya di menu Catat ikut terhapus.' : ''))) return;
-    l.places = l.places.filter(q => q.id !== p.id); t.logs = logsOf(t).filter(x => x.place !== p.id); save(); d.close(); redraw();
+    l.places = l.places.filter(q => q.id !== p.id); dropPhotos(linked); t.logs = logsOf(t).filter(x => x.place !== p.id); save(); d.close(); redraw();
   };
 }
 
@@ -401,7 +401,7 @@ function editView(id) {
       save(); go('#/trip/' + t.id);
     };
     const del = document.getElementById('deltrip');
-    if (del) del.onclick = () => { if (confirm('Hapus trip ' + t.name + '? Data centang ikut hilang.')) { S.trips = S.trips.filter(x => x.id !== t.id); save(); go('#/'); } };
+    if (del) del.onclick = () => { if (confirm('Hapus trip ' + t.name + '? Data centang ikut hilang.')) { dropPhotos(S.trips.find(x => x.id === t.id)?.logs || []); S.trips = S.trips.filter(x => x.id !== t.id); save(); go('#/'); } };
   };
   draw();
 }
@@ -450,13 +450,15 @@ function recapList() {
     <div class="card stack"><h3>Cadangan data</h3><p class="small muted">Data hanya tersimpan di iPhone ini. Simpan cadangan sebelum ganti HP atau hapus Safari.</p>
       <div class="two"><button class="btn ghost" id="exp">Simpan cadangan</button><label class="btn ghost" style="margin:0;color:var(--ink);font-size:calc(15px * var(--fb))">Pulihkan<input type="file" id="imp" accept="application/json" style="display:none"></label></div></div>
   </div>`);
-  document.getElementById('exp').onclick = () => {
-    const name = 'trip-cadangan-' + iso(today0()) + '.json', file = new File([JSON.stringify(S, null, 1)], name, { type: 'application/json' });
+  document.getElementById('exp').onclick = async () => {
+    const photos = {};
+    for (const i of S.trips.flatMap(t => (t.logs || []).flatMap(x => x.photos || []))) { const d = await getPhoto(i).catch(() => null); if (d) photos[i] = d; }
+    const name = 'trip-cadangan-' + iso(today0()) + '.json', file = new File([JSON.stringify({ ...S, photos }, null, 1)], name, { type: 'application/json' });
     // Unduhan sering tidak jalan dari ikon Home Screen iPhone, jadi pakai menu Bagikan.
     if (navigator.standalone && navigator.canShare?.({ files: [file] })) return void navigator.share({ files: [file] }).catch(() => {});
     const l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = name; l.click();
   };
-  document.getElementById('imp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.trips)) throw 0; if (confirm('Ganti semua data dengan cadangan ini?')) { S = { ...SEED(), ...j }; save(); applyUi(); go('#/'); } } catch { alert('File cadangan tidak valid.'); } };
+  document.getElementById('imp').onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(j.trips)) throw 0; if (confirm('Ganti semua data dengan cadangan ini?')) { for (const [i, d] of Object.entries(j.photos || {})) await putPhoto(i, d); delete j.photos; S = { ...SEED(), ...j }; save(); applyUi(); go('#/'); } } catch { alert('File cadangan tidak valid.'); } };
 }
 function stats(t) {
   const cities = t.legs.filter(l => l.done).length, places = t.legs.reduce((s, l) => s + l.places.filter(p => p.done).length, 0), plan = t.legs.reduce((s, l) => s + l.places.length, 0);
@@ -469,7 +471,7 @@ function recap(id) {
   // Catatan tanpa kota tidak punya entri di daftar tempat, jadi ditampilkan terpisah.
   const inPlace = new Set(t.legs.flatMap(l => l.places.map(p => p.id))), loose = logsOf(t).filter(x => !inPlace.has(x.place)).sort((a, b) => a.at - b.at);
   loose.forEach(x => { if (x.lat != null) pins.push({ lat: x.lat, lon: x.lon, name: x.name }); });
-  const item = (attr, name, sub) => `<button type="button" class="row logrow" ${attr}><span class="grow"><b>${esc(name)}</b><span class="small muted">${sub}</span></span><span class="small muted">Ubah</span></button>`;
+  const item = (attr, name, sub, logs) => `<button type="button" class="row logrow" ${attr}><span class="grow"><b>${esc(name)}</b><span class="small muted">${sub}</span>${extras(logs)}</span><span class="small muted">Ubah</span></button>`;
   t.legs.forEach(l => { if (l.done) pins.push({ lat: l.lat, lon: l.lon, name: l.city, big: true }); l.places.forEach(p => { if (p.done) pins.push({ lat: p.lat ?? l.lat, lon: p.lon ?? l.lon, name: p.name + ' · ' + l.city }); }); });
   set(`
   <div class="between" style="align-items:center"><a class="iconbtn" href="#/rekap" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a></div>
@@ -478,10 +480,11 @@ function recap(id) {
     <div id="map" role="img" aria-label="Peta ${pins.length} titik yang dikunjungi"></div>
     <div class="stats"><div><b>${s.days}</b><span class="small muted">hari</span></div><div><b>${s.cities}<span class="muted" style="font-size:calc(16px * var(--fh))">/${t.legs.length}</span></b><span class="small muted">kota</span></div><div><b>${s.places}${s.plan ? `<span class="muted" style="font-size:calc(16px * var(--fh))">/${s.plan}</span>` : ''}</b><span class="small muted">tempat dicentang</span></div></div>
     <div class="list">${t.legs.map(l => `<div class="row"><span class="check sm${l.done ? ' on' : ''}" aria-hidden="true">${l.done ? CHECK : ''}</span><b class="grow">${esc(l.city)}</b><span class="small muted">${fmt(l.from)}–${fmt(l.to)} · ${l.places.filter(p => p.done).length}/${l.places.length} tempat</span></div>`).join('')}</div>
-    ${t.legs.filter(l => l.places.length).map(l => `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">Tempat di ${esc(legName(t, l))}</p><div class="list">${[...l.places].sort((a, b) => (a.done ? a.doneAt : Infinity) - (b.done ? b.doneAt : Infinity)).map(p => item(`data-edit="${p.id}"`, p.name, p.done && p.doneAt ? stamp(p.doneAt, p.zone) : 'Belum dikunjungi')).join('')}</div></div>`).join('')}
-    ${loose.length ? `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">Tanpa kota</p><div class="list">${loose.map(x => item(`data-log="${x.id}"`, x.name, stamp(x.at, x.zone))).join('')}</div></div>` : ''}
+    ${t.legs.filter(l => l.places.length).map(l => `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">Tempat di ${esc(legName(t, l))}</p><div class="list">${[...l.places].sort((a, b) => (a.done ? a.doneAt : Infinity) - (b.done ? b.doneAt : Infinity)).map(p => item(`data-edit="${p.id}"`, p.name, p.done && p.doneAt ? stamp(p.doneAt, p.zone) : 'Belum dikunjungi', logsOf(t).filter(x => x.place === p.id))).join('')}</div></div>`).join('')}
+    ${loose.length ? `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">Tanpa kota</p><div class="list">${loose.map(x => item(`data-log="${x.id}"`, x.name, stamp(x.at, x.zone), [x])).join('')}</div></div>` : ''}
     ${pins.length ? '' : '<p class="note">Peta akan terisi pin setelah kota atau tempat dicentang.</p>'}
   </div>`);
+  showPhotos(document.querySelector('main'));
   const redraw = () => { const y = window.scrollY; recap(id); window.scrollTo(0, y); };
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => placeSheet(t, b.dataset.edit, redraw));
   document.querySelectorAll('[data-log]').forEach(b => b.onclick = () => logSheet(t, logsOf(t).find(x => x.id === b.dataset.log), false, redraw));
@@ -815,14 +818,17 @@ function logView(id) {
   <div class="stack" style="margin-top:14px">
     ${trips.length > 1 ? `<div><label for="ltrip">Trip</label><select id="ltrip">${trips.map(x => `<option value="${esc(x.id)}"${x === t ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
     <button class="btn here" id="here">${PIN}<span>Catat tempat saya sekarang</span></button>
+    <button class="btn ghost" id="manual">+ Tulis keterangan &amp; foto (tanpa GPS)</button>
     <p class="note" id="heremsg" role="status">Posisi, tanggal, dan jam dicatat otomatis. Nama tempatnya bisa diperbaiki.</p>
-    ${days.map(d => `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">${d}</p><div class="list">${list.filter(x => dayOf(x) === d).map(x => { const l = t.legs.find(y => y.id === x.leg); return `<button class="row logrow" data-log="${x.id}"><b class="time">${new Date(x.at).toLocaleTimeString('id-ID', { timeZone: x.zone, hour: '2-digit', minute: '2-digit' })}</b><span class="grow"><b>${esc(x.name)}</b><span class="small muted">${esc(l ? l.city : 'Tanpa kota')}${x.lat == null ? ' · tanpa GPS' : ''}</span></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5F6670" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`; }).join('')}</div></div>`).join('')}
+    ${days.map(d => `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">${d}</p><div class="list">${list.filter(x => dayOf(x) === d).map(x => { const l = t.legs.find(y => y.id === x.leg); return `<button class="row logrow" data-log="${x.id}"><b class="time">${new Date(x.at).toLocaleTimeString('id-ID', { timeZone: x.zone, hour: '2-digit', minute: '2-digit' })}</b><span class="grow"><b>${esc(x.name)}</b><span class="small muted">${esc(l ? l.city : 'Tanpa kota')}${x.lat == null ? ' · tanpa GPS' : ''}</span>${extras([x])}</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5F6670" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`; }).join('')}</div></div>`).join('')}
     ${list.length ? `<a class="btn ghost" href="#/rekap/${t.id}">Lihat di peta</a>` : ''}
   </div>`);
+  showPhotos(document.querySelector('main'));
   const redraw = () => { const y = window.scrollY; logView(t.id); window.scrollTo(0, y); }, sel = document.getElementById('ltrip');
   if (sel) sel.onchange = () => go('#/catat/' + sel.value);
   document.querySelectorAll('[data-log]').forEach(b => b.onclick = () => logSheet(t, logsOf(t).find(x => x.id === b.dataset.log), false, redraw));
   const btn = document.getElementById('here'), msg = document.getElementById('heremsg');
+  document.getElementById('manual').onclick = () => logSheet(t, { id: uid(), at: Date.now(), zone: zoneNow(), name: '', lat: null, lon: null, acc: null, leg: (legToday(t) || t.legs[0])?.id || '', place: '' }, true, redraw);
   btn.onclick = async () => {
     const at = Date.now(); btn.disabled = true; btn.querySelector('span').textContent = 'Mencari posisi…';
     let g = null, why = '';
@@ -843,6 +849,8 @@ function logSheet(t, x, isNew, redraw, why = '') {
     ${lat == null ? '' : `<div class="pinmap"><div id="lgmap"></div><span class="pin">${PIN}</span></div><p class="note" id="lgacc"></p>
     <div class="two"><a class="btn ghost" id="lgapple" target="_blank" rel="noopener">Apple Maps ↗</a><a class="btn ghost" id="lgamap" target="_blank" rel="noopener">Amap ↗</a></div>
     <div><div class="between" style="align-items:center"><label style="margin:0">Tempat di sekitar pin</label><button type="button" class="btn ghost" style="padding:0 12px" id="lgfind">Cari lagi</button></div><div class="results" id="lgres" role="status"></div></div>`}
+    <div><label for="lgk">Keterangan</label><textarea id="lgk" rows="3" maxlength="1000" placeholder="Tempat apa ini?">${esc(x.desc || '')}</textarea></div>
+    <div><label>Foto</label><div class="thumbs edit" id="lgph"></div><label class="btn ghost addphoto">+ Tambah foto<input type="file" id="lgfile" accept="image/*" multiple hidden></label></div>
     <div class="two"><div><label for="lgd">Tanggal</label><input id="lgd" type="date" value="${wall[0]}"></div><div><label for="lgt">Jam</label><input id="lgt" type="time" value="${wall[1]}"></div></div>
     <div><label for="lgl">Kota</label><select id="lgl">${t.legs.map(l => `<option value="${l.id}"${l.id === x.leg ? ' selected' : ''}>${esc(legName(t, l))}</option>`).join('')}<option value=""${t.legs.some(l => l.id === x.leg) ? '' : ' selected'}>Tanpa kota</option></select></div>
     <div id="lgpbox"><label for="lgp">Masukkan ke daftar tempat</label><select id="lgp"></select></div>
@@ -850,7 +858,12 @@ function logSheet(t, x, isNew, redraw, why = '') {
     const v = i => box.querySelector('#' + i).value.trim(), name = v('lgn'); if (!name) { box.querySelector('#lgn').focus(); return false; }
     if (!v('lgd') || !v('lgt')) return false;
     const same = v('lgd') === wall[0] && v('lgt') === wall[1], leg = t.legs.find(l => l.id === v('lgl')), want = leg ? v('lgp') : '';
+    if (busy) { alert('Foto masih diproses. Tunggu sebentar.'); return false; }
     detach(t, old, want);
+    const kept = photos.filter(p => !p.data).map(p => p.id), added = photos.filter(p => p.data);
+    dropPhotos([{ photos: (old.photos || []).filter(i => !kept.includes(i)) }]);
+    added.forEach(p => putPhoto(p.id, p.data).catch(() => alert('Foto gagal disimpan. Ruang HP mungkin penuh.')).then(redraw));
+    Object.assign(x, { desc: v('lgk'), photos: photos.map(p => p.id) });
     Object.assign(x, { name, lat, lon, acc, at: same ? x.at : zoned(v('lgd'), v('lgt'), x.zone), leg: leg?.id || '', place: '' });
     if (leg) {
       let q = leg.places.find(y => y.id === want);
@@ -861,11 +874,23 @@ function logSheet(t, x, isNew, redraw, why = '') {
     }
     if (isNew) logsOf(t).push(x); save(); redraw();
   });
-  const $s = s => d.querySelector(s), nameIn = $s('#lgn'); nameIn.oninput = () => { typed = !!nameIn.value.trim(); };
+  const $s = s => d.querySelector(s), nameIn = $s('#lgn');
+  let photos = (x.photos || []).map(id => ({ id })), busy = false;
+  const drawPhotos = () => {
+    $s('#lgph').innerHTML = photos.map((p, i) => `<span><img ${p.data ? `src="${p.data}"` : `data-photo="${esc(p.id)}"`} alt="Foto ${i + 1}"><button type="button" data-del="${i}" aria-label="Hapus foto ${i + 1}">×</button></span>`).join('');
+    showPhotos($s('#lgph'));
+    $s('#lgph').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { photos.splice(+b.dataset.del, 1); drawPhotos(); });
+  };
+  drawPhotos();
+  $s('#lgfile').onchange = async e => {
+    const files = [...e.target.files]; e.target.value = ''; busy = true;
+    for (const f of files) { try { photos.push({ id: uid() + uid(), data: await shrink(f) }); drawPhotos(); } catch { alert('Foto ' + f.name + ' tidak bisa dibuka.'); } }
+    busy = false; navigator.storage?.persist?.();
+  }; nameIn.oninput = () => { typed = !!nameIn.value.trim(); };
   const places = () => { const l = t.legs.find(y => y.id === $s('#lgl').value); $s('#lgpbox').hidden = !l; $s('#lgp').innerHTML = `<option value="">+ Tempat baru dengan nama di atas</option>` + (l ? l.places.map(q => `<option value="${q.id}"${q.id === x.place ? ' selected' : ''}>${esc(q.name)}${q.done ? ' ✓' : ''}</option>`).join('') : ''); };
   places(); $s('#lgl').onchange = places;
   $s('#lgp').onchange = e => { const q = t.legs.flatMap(l => l.places).find(y => y.id === e.target.value); if (q) { nameIn.value = q.name; typed = true; } };
-  if (!isNew) $s('[data-rm]').onclick = () => { if (confirm('Hapus catatan ' + x.name + '?')) { detach(t, x, ''); t.logs = t.logs.filter(y => y !== x); save(); d.close(); redraw(); } };
+  if (!isNew) $s('[data-rm]').onclick = () => { if (confirm('Hapus catatan ' + x.name + '?')) { detach(t, x, ''); t.logs = t.logs.filter(y => y !== x); dropPhotos([old]); save(); d.close(); redraw(); } };
   if (lat == null) return;
   const accText = () => { $s('#lgacc').textContent = picked ? 'Pin sudah digeser. Geser peta lagi kalau belum tepat.' : 'Akurasi GPS ±' + acc + ' m. Geser peta sampai pin tepat di tempatnya.'; };
   accText();
@@ -899,6 +924,31 @@ function detach(t, x, keep) {
   if (other) return;
   if (q.made === x.id) l.places = l.places.filter(y => y !== q); else Object.assign(q, { done: false, doneAt: null });
 }
+
+// ---------- Foto ----------
+// Foto disimpan di IndexedDB (localStorage terlalu kecil). Di data trip hanya nomor fotonya (x.photos).
+let photoDb;
+const openPhotos = () => photoDb || (photoDb = new Promise((res, rej) => { const q = indexedDB.open('trip-foto', 1); q.onupgradeneeded = () => q.result.createObjectStore('foto'); q.onsuccess = () => res(q.result); q.onerror = () => { photoDb = null; rej(q.error); }; }));
+async function photoTx(mode, run) {
+  const db = await openPhotos();
+  return new Promise((res, rej) => { const tx = db.transaction('foto', mode), q = run(tx.objectStore('foto')); tx.oncomplete = () => res(q?.result); tx.onerror = tx.onabort = () => rej(tx.error); });
+}
+const getPhoto = id => photoTx('readonly', s => s.get(id));
+const putPhoto = (id, data) => photoTx('readwrite', s => s.put(data, id));
+const dropPhotos = logs => { const ids = logs.flatMap(x => x.photos || []); if (ids.length) photoTx('readwrite', s => { ids.forEach(i => s.delete(i)); }).catch(() => {}); };
+// Perkecil ke sisi terpanjang 1600 px supaya hemat tempat.
+function shrink(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.8)); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('foto')); };
+    img.src = url;
+  });
+}
+// Isi semua <img data-photo> di dalam root.
+const showPhotos = root => root.querySelectorAll('img[data-photo]').forEach(i => getPhoto(i.dataset.photo).then(d => { if (d) i.src = d; else i.remove(); }).catch(() => i.remove()));
+const extras = logs => { const desc = logs.map(x => x.desc).filter(Boolean).join(' · '), ids = logs.flatMap(x => x.photos || []);
+  return (desc ? `<span class="small ldesc">${esc(desc)}</span>` : '') + (ids.length ? `<span class="thumbs">${ids.map(i => `<img data-photo="${esc(i)}" alt="Foto">`).join('')}</span>` : ''); };
 
 // ---------- Router ----------
 const go = h => { location.hash = h; };
