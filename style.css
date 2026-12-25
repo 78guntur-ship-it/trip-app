@@ -276,3 +276,13 @@ body[data-page=peta] .leaflet-bottom { bottom: calc(80px + env(safe-area-inset-b
 .erow input, .erow select { flex: 1; min-width: 0; }
 .erow button { flex: none; min-height: 44px; border: 0; border-radius: 12px; padding: 0 12px; background: var(--card); color: var(--check); font: 700 calc(14px * var(--fb)) var(--font); }
 .editor [data-rm] { width: 100%; margin-top: 20px; }
+.sheet.full { position: fixed; inset: 0; width: 100%; max-width: 560px; height: 100%; max-height: 100%; margin: 0 auto; padding: 0; border: 0; border-radius: 0; overflow-y: auto; }
+.sheet.full::backdrop { background: var(--bg); }
+.sheet.full header { position: sticky; top: 0; z-index: 1200; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.sheet.full header b { flex: 1; text-align: center; }
+.sheet.full .ephotos .thumbs img { width: 180px; height: 180px; }
+.thumbs.edit .setcover, .thumbs.edit .iscover { position: absolute; top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; height: auto; min-height: 36px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: #000b; color: #fff; font: 700 13px var(--font); font-style: normal; }
+.thumbs.edit .iscover { background: var(--brand); pointer-events: none; }
+.thumbs.gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0; }
+.thumbs.gallery img { width: 100%; height: 170px; border-radius: 14px; }
+.thumbs.gallery img:first-child { grid-column: 1 / -1; height: 320px; }

@@ -348,7 +348,7 @@ function placeSheet(t, pid, redraw) {
   const p = l.places.find(q => q.id === pid), zone = p.zone || zoneNow();
   const wall = p.done && p.doneAt ? new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(p.doneAt).split(' ') : ['', ''];
   const linked = logsOf(t).filter(x => x.place === p.id).sort((a, b) => b.at - a.at);
-  const d = sheet(`<h2>Ubah tempat</h2>
+  const d = sheet(`
     <div><label for="pn">Nama tempat</label><input id="pn" maxlength="120" autocomplete="off" value="${esc(p.name)}"></div>
     <div class="two"><div><label for="pd">Tanggal</label><input id="pd" type="date" value="${wall[0]}"></div><div><label for="pj">Jam</label><input id="pj" type="time" value="${wall[1]}"></div></div>
     <p class="note">Isi tanggal dan jam kalau tempat ini sudah dikunjungi.</p>
@@ -363,7 +363,7 @@ function placeSheet(t, pid, redraw) {
       if (at && linked[0]) linked[0].at = at;
     }
     save(); redraw();
-  });
+  }, 'Ubah tempat');
   d.querySelector('[data-rm]').onclick = () => {
     if (!confirm('Hapus ' + p.name + '?' + (linked.length ? ' Catatannya di menu Catat ikut terhapus.' : ''))) return;
     l.places = l.places.filter(q => q.id !== p.id); dropPhotos(linked); t.logs = logsOf(t).filter(x => x.place !== p.id); save(); d.close(); redraw();
@@ -598,12 +598,19 @@ function packView(id) {
   };
   draw();
 }
-function sheet(html, onSave) { // dialog dengan Batal dan Simpan
-  const d = document.createElement('dialog'); d.className = 'sheet';
-  d.innerHTML = `<form class="stack">${html}<div class="two"><button type="button" class="btn cancel" data-x>Batal</button><button class="btn">Simpan</button></div></form>`;
-  document.body.appendChild(d); d.onclose = () => d.remove(); d.querySelector('[data-x]').onclick = () => d.close();
+function sheet(html, onSave, full) { // dialog dengan Batal dan Simpan; full = layar penuh dengan judul di atas
+  const d = document.createElement('dialog'); d.className = full ? 'sheet full' : 'sheet';
+  d.innerHTML = full
+    ? `<form><header><button type="button" class="eclose" data-x aria-label="Batal">×</button><b>${esc(full)}</b><button class="esave">Simpan</button></header><div class="ebody stack">${html}</div></form>`
+    : `<form class="stack">${html}<div class="two"><button type="button" class="btn cancel" data-x>Batal</button><button class="btn">Simpan</button></div></form>`;
+  document.body.appendChild(d); d.onclose = () => d.remove();
+  let dirty = false; const close = () => { if (!full || !dirty || confirm('Buang perubahan yang belum disimpan?')) d.close(); };
+  d.addEventListener('input', () => { dirty = true; }); d.addEventListener('change', () => { dirty = true; });
+  d.addEventListener('click', e => { if (e.target.closest('[data-del], [data-cover]')) dirty = true; }, true);
+  if (full) d.addEventListener('cancel', e => { if (e.target !== d) return; e.preventDefault(); close(); }); // batal pilih foto juga memicu 'cancel'
+  d.querySelector('[data-x]').onclick = close;
   d.querySelector('form').onsubmit = e => { e.preventDefault(); if (onSave(d) !== false) d.close(); };
-  d.showModal(); return d;
+  d.showModal(); d.scrollTop = 0; return d;
 }
 function packItemSheet(t, it, draw) {
   const pack = t.pack, g = tagsOf(t, it); let legs = g.legs.map(l => l.id), dates = [...g.dates];
@@ -862,7 +869,8 @@ async function catatHere(t, redraw) {
 function logSheet(t, x, isNew, redraw, why = '') {
   const old = { ...x }; let { lat, lon, acc } = x, typed = !isNew, picked = false, run = 0, view = null, china = false, wait;
   const wall = new Intl.DateTimeFormat('sv-SE', { timeZone: x.zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(x.at).split(' ');
-  const d = sheet(`<h2>${isNew ? 'Catat tempat' : 'Ubah catatan'}</h2>
+  const d = sheet(`
+    <div class="ephotos"><div class="thumbs edit" id="lgph"></div><label class="eadd"><b>+</b>Foto<input type="file" id="lgfile" accept="image/*" multiple hidden></label></div>
     ${why ? `<p class="small" style="color:#A61E1E;font-weight:600">${esc(why)} Anda tetap bisa menulis nama tempatnya.</p>` : ''}
     <div><label for="lgn">Nama tempat</label><input id="lgn" maxlength="120" autocomplete="off" placeholder="Tulis nama tempat" value="${esc(x.name)}"></div>
     ${lat == null ? '<button type="button" class="btn ghost" id="lgaddpin">+ Pasang pin di peta</button>' : ''}<div id="lgmapbox"${lat == null ? ' hidden' : ''}><div class="pinmap"><div id="lgmap"></div><span class="pin">${PIN}</span></div><p class="note" id="lgacc"></p>
@@ -871,7 +879,6 @@ function logSheet(t, x, isNew, redraw, why = '') {
     <div class="three"><a class="btn ghost" id="lggoogle" target="_blank" rel="noopener">Google ↗</a><a class="btn ghost" id="lgapple" target="_blank" rel="noopener">Apple ↗</a><a class="btn ghost" id="lgamap" target="_blank" rel="noopener">Amap ↗</a></div>
     <div><div class="between" style="align-items:center"><label style="margin:0">Tempat di sekitar pin</label><button type="button" class="btn ghost" style="padding:0 12px" id="lgfind">Cari lagi</button></div><div class="results" id="lgres" role="status"></div></div></div>
     <div><label for="lgk">Keterangan</label><textarea id="lgk" rows="3" maxlength="1000" placeholder="Tempat apa ini?">${esc(x.desc || '')}</textarea></div>
-    <div><label>Foto</label><div class="thumbs edit" id="lgph"></div><label class="btn ghost addphoto">+ Tambah foto<input type="file" id="lgfile" accept="image/*" multiple hidden></label></div>
     <div class="two"><div><label for="lgd">Tanggal</label><input id="lgd" type="date" value="${wall[0]}"></div><div><label for="lgt">Jam</label><input id="lgt" type="time" value="${wall[1]}"></div></div>
     <div><label for="lgl">Kota</label><select id="lgl">${t.legs.map(l => `<option value="${l.id}"${l.id === x.leg ? ' selected' : ''}>${esc(legName(t, l))}</option>`).join('')}<option value=""${t.legs.some(l => l.id === x.leg) ? '' : ' selected'}>Tanpa kota</option></select></div>
     <div id="lgpbox"><label for="lgp">Masukkan ke daftar tempat</label><select id="lgp"></select></div>
@@ -891,7 +898,7 @@ function logSheet(t, x, isNew, redraw, why = '') {
       x.place = q.id;
     }
     if (isNew) logsOf(t).push(x); save(); redraw();
-  });
+  }, isNew ? 'Catat tempat' : 'Ubah catatan');
   const $s = s => d.querySelector(s), nameIn = $s('#lgn');
   const pics = photoPicker(d, x.photos, '#lgph', '#lgfile');
   nameIn.oninput = () => { typed = !!nameIn.value.trim(); };
@@ -979,9 +986,11 @@ function photoPicker(d, old = [], boxSel, fileSel) {
   let photos = old.map(id => ({ id })), busy = false;
   const box = d.querySelector(boxSel);
   const draw = () => {
-    box.innerHTML = photos.map((p, i) => `<span><img ${p.data ? `src="${p.data}"` : `data-photo="${esc(p.id)}"`} alt="Foto ${i + 1}"><button type="button" data-del="${i}" aria-label="Hapus foto ${i + 1}">×</button></span>`).join('');
+    box.innerHTML = photos.map((p, i) => `<span><img ${p.data ? `src="${p.data}"` : `data-photo="${esc(p.id)}"`} alt="Foto ${i + 1}"><button type="button" data-del="${i}" aria-label="Hapus foto ${i + 1}">×</button>${i ? `<button type="button" class="setcover" data-cover="${i}">Jadikan sampul</button>` : '<em class="iscover">✓ Sampul</em>'}</span>`).join('');
     showPhotos(box);
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { photos.splice(+b.dataset.del, 1); draw(); });
+    // Sampul = foto pertama.
+    box.querySelectorAll('[data-cover]').forEach(b => b.onclick = () => { photos.unshift(...photos.splice(+b.dataset.cover, 1)); draw(); box.parentElement.scrollLeft = 0; });
   };
   draw();
   d.querySelector(fileSel).onchange = async e => {
@@ -1099,12 +1108,12 @@ document.addEventListener('click', e => {
 
 // ---------- Menu baca ----------
 function readSheet({ title, meta, text, tags = [], photos = [], point, onEdit }) {
-  const d = document.createElement('dialog'); d.className = 'sheet read';
-  d.innerHTML = `<div class="stack"><p class="small muted">${esc(meta)}</p><h2>${esc(title)}</h2>
+  const d = document.createElement('dialog'); d.className = 'sheet full read';
+  d.innerHTML = `<header><button type="button" class="eclose" data-x aria-label="Tutup">×</button><b></b><button type="button" class="esave" data-edit-this>Edit</button></header>
+    <div class="ebody stack">${photos.length ? `<div class="thumbs gallery">${photos.map((i, n) => `<img data-photo="${esc(i)}" alt="${n ? 'Foto' : 'Foto sampul'}">`).join('')}</div>` : ''}
+    <p class="small muted">${esc(meta)}</p><h2>${esc(title)}</h2>
     ${text ? `<p class="rtext">${esc(text)}</p>` : ''}${tags.length ? `<p class="small dtags">${tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}
-    ${point ? `<div class="mapwrap"><div class="minimap" id="rmap"></div><a class="maplink" href="${mapLinks(point.lat, point.lon, title)[inChina(point.lat, point.lon) ? 2 : 0]}" target="_blank" rel="noopener" aria-label="Buka peta ${esc(title)}"><span>Buka di ${inChina(point.lat, point.lon) ? 'Amap' : 'Apple Maps'} ↗</span></a></div><div class="three">${mapLinks(point.lat, point.lon, title).map((u, i) => `<a class="btn ghost" href="${u}" target="_blank" rel="noopener">${['Apple', 'Google', 'Amap'][i]} ↗</a>`).join('')}</div>` : ''}
-    ${photos.length ? `<div class="thumbs big">${photos.map(i => `<img data-photo="${esc(i)}" alt="Foto">`).join('')}</div>` : ''}
-    <div class="two"><button type="button" class="btn cancel" data-x>Tutup</button><button type="button" class="btn" data-edit-this>Edit</button></div></div>`;
+    ${point ? `<div class="mapwrap"><div class="minimap" id="rmap"></div><a class="maplink" href="${mapLinks(point.lat, point.lon, title)[inChina(point.lat, point.lon) ? 2 : 0]}" target="_blank" rel="noopener" aria-label="Buka peta ${esc(title)}"><span>Buka di ${inChina(point.lat, point.lon) ? 'Amap' : 'Apple Maps'} ↗</span></a></div><div class="three">${mapLinks(point.lat, point.lon, title).map((u, i) => `<a class="btn ghost" href="${u}" target="_blank" rel="noopener">${['Apple', 'Google', 'Amap'][i]} ↗</a>`).join('')}</div>` : ''}</div>`;
   document.body.appendChild(d); d.onclose = () => d.remove();
   d.querySelector('[data-x]').onclick = () => d.close();
   d.querySelector('[data-edit-this]').onclick = () => { d.close(); onEdit(); };
