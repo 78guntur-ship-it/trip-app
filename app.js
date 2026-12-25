@@ -185,7 +185,7 @@ function tipFor(w, city) {
 const $app = document.getElementById('app');
 let timer = null, roller = null;
 const set = html => { $app.innerHTML = html; window.scrollTo(0, 0); };
-function tabs(name) { document.body.dataset.page = name; document.getElementById('navbar').innerHTML = ''; }
+function tabs(name) { document.body.dataset.page = name; navbar(name); }
 function parts(ms) { let s = Math.max(0, Math.floor(ms / 1000)); const d = Math.floor(s / 86400); s -= d * 86400; const h = Math.floor(s / 3600); s -= h * 3600; const m = Math.floor(s / 60); return [d, h, m, s - m * 60]; }
 const p2 = n => String(n).padStart(2, '0');
 function tick() {
@@ -218,8 +218,11 @@ function milestone(t) {
 // ---------- Screens ----------
 async function home() {
   tabs('trip');
-  const list = upcoming().slice(0, 2), qs = quotes(), qi = S.quote % qs.length;
+  const list = upcoming().slice(0, 2), qs = quotes(), qi = (S.quote || 0) % qs.length;
   const now = new Date();
+  // Dua trip terdekat tampil sebagai kartu hitung mundur, sisanya sebagai baris.
+  const row = x => `<a class="oldtrip" href="#/trip/${x.id}">${coverImg(x)}<span><b>${esc(x.name)}</b><small>${range(x.start, x.end)}</small></span></a>`;
+  const group = (label, trips) => trips.length ? `<h3 class="grouphead">${label}</h3>` + trips.map(x => list.includes(x) ? tripCard(x, list.indexOf(x)) : row(x)).join('') : '';
   set(`
   <div class="between" style="align-items:flex-end">
     <div><p class="small muted" style="font-weight:600">${now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short' })}</p><h1>Perjalanan saya</h1></div>
@@ -227,13 +230,16 @@ async function home() {
   </div>
   <div class="stack" style="margin-top:14px">
     <button class="quote" id="q">${SPARK}<div><b>${esc(qs[qi])}</b><span>${qi + 1}/${qs.length}</span></div></button>
-    ${list.length ? list.map((t, i) => tripCard(t, i)).join('') : `<div class="card empty"><h3>Belum ada trip</h3><p class="muted small" style="margin:6px 0 14px">Tambahkan trip pertama dan mulai hitung mundur.</p><a class="btn" href="#/edit/new">+ Tambah trip</a></div>`}
-    ${upcoming().slice(2).concat(finished()).map(x => `<a class="oldtrip" href="#/trip/${x.id}">${coverImg(x)}<span><b>${esc(x.name)}</b><small>${range(x.start, x.end)}</small></span></a>`).join('')}
+    ${group('Sedang berjalan', upcoming().filter(x => phaseOf(x) === 'during'))}
+    ${group('Akan datang', upcoming().filter(x => phaseOf(x) !== 'during'))}
+    ${upcoming().length ? '' : `<div class="card empty"><h3>Belum ada rencana trip</h3><p class="muted small" style="margin-top:6px">${finished().length ? 'Perjalanan lama tetap bisa dibuka di bawah.' : 'Tambahkan trip pertama dan mulai hitung mundur.'}</p></div>`}
+    <a class="newtrip" href="#/edit/new"><b>+</b><span>Trip baru</span></a>
+    ${group('Sudah selesai', finished())}
     <a class="btn ghost" href="#/rekap">Rekap &amp; cadangan data</a>
   </div>`);
   // Kalimat berganti sendiri tiap 7 detik; ketuk untuk langsung ke berikutnya.
   const q = document.getElementById('q');
-  const roll = () => { S.quote = (S.quote + 1) % qs.length; save(); q.querySelector('b').textContent = qs[S.quote]; q.querySelector('span').textContent = (S.quote + 1) + '/' + qs.length; q.firstElementChild.nextElementSibling.animate?.([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350 }); };
+  const roll = () => { S.quote = ((S.quote || 0) + 1) % qs.length; save(); q.querySelector('b').textContent = qs[S.quote]; q.querySelector('span').textContent = (S.quote + 1) + '/' + qs.length; q.firstElementChild.nextElementSibling.animate?.([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350 }); };
   clearInterval(roller); roller = setInterval(roll, 7000);
   q.onclick = () => { roll(); clearInterval(roller); roller = setInterval(roll, 7000); };
   list.forEach(milestone);
@@ -300,7 +306,6 @@ async function planView(id) {
     ${t.legs.map((l, i) => legCard(t, l, i)).join('') || '<div class="card muted">Belum ada kota. Tap Edit untuk menambah.</div>'}
     <p class="note">Kotak garis putus = ramalan 11–16 hari, akurasi rendah. Lebih dari 16 hari: rata-rata 5 tahun terakhir.</p>
   </div>`);
-  navbar(t, '');
   bindChecks(t, () => planView(id));
   bindMoves(t, () => { const y = window.scrollY; planView(id); window.scrollTo(0, y); });
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => placeSheet(t, b.dataset.edit, () => planView(id)));
@@ -498,7 +503,6 @@ function recap(id) {
     ${loose.length ? `<div><p class="small muted" style="font-weight:700;margin-bottom:8px">Tanpa kota</p><div class="list">${loose.map(x => item(`data-log="${x.id}"`, x.name, stamp(x.at, x.zone), [x])).join('')}</div></div>` : ''}
     ${pins.length ? '' : '<p class="note">Peta akan terisi pin setelah kota atau tempat dicentang.</p>'}
   </div>`);
-  navbar(t, 'rekap');
   showPhotos(document.querySelector('main'));
   const redraw = () => { const y = window.scrollY; recap(id); window.scrollTo(0, y); };
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => placeSheet(t, b.dataset.edit, redraw));
@@ -1000,26 +1004,60 @@ function photoPicker(d, old = [], boxSel, fileSel) {
 const diaryOf = t => t.diary || (t.diary = []);
 const allLogs = t => [...(t.logs || []), ...(t.diary || [])]; // semua yang punya foto
 const tagsIn = s => [...new Set((s.match(/[\p{L}\p{N}_]+/gu) || []).map(x => x.toLowerCase()))];
-function diarySheet(t, entry, redraw, pickTrip) {
-  const e = entry || { id: uid(), made: Date.now(), date: iso(today0()), title: '', text: '', tags: [], photos: [] };
-  const d = sheet(`<h2>${entry ? 'Ubah diary' : 'Tulis diary'}</h2>
-    ${pickTrip ? `<div><label for="dt">Trip</label><select id="dt">${pickTrip.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
-    <div><label for="dj">Judul</label><input id="dj" maxlength="120" autocomplete="off" value="${esc(e.title)}"></div>
-    <div><label for="dd">Tanggal</label><input id="dd" type="date" value="${e.date}"></div>
-    <div><label for="di">Cerita</label><textarea id="di" class="area" rows="6" maxlength="10000">${esc(e.text)}</textarea></div>
-    <div><label for="dh">Hashtag</label><input id="dh" autocomplete="off" autocapitalize="none" placeholder="kuliner anak belanja" value="${esc(e.tags.map(g => '#' + g).join(' '))}"></div>
-    <div><label>Foto</label><div class="thumbs edit" id="dph"></div><label class="btn ghost addphoto">+ Tambah foto<input type="file" id="dfile" accept="image/*" multiple hidden></label></div>
-    ${entry ? '<button type="button" class="btn danger" data-rm>Hapus diary</button>' : ''}`, box => {
-    const v = i => box.querySelector('#' + i).value.trim();
-    if (!v('dj')) { box.querySelector('#dj').focus(); return false; }
-    if (pics.busy()) { alert('Foto masih diproses. Tunggu sebentar.'); return false; }
-    const to = pickTrip ? pickTrip.find(x => x.id === v('dt')) : t;
-    Object.assign(e, { title: v('dj'), date: v('dd') || e.date, text: v('di'), tags: tagsIn(v('dh')), photos: pics.commit(redraw) });
-    if (!entry) diaryOf(to).push(e);
-    save(); redraw();
-  });
+function diarySheet(t, entry, redraw) {
+  const nowTime = new Date().toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+  const e = entry || { id: uid(), made: Date.now(), date: iso(today0()), time: nowTime, zone: zoneNow(), title: '', text: '', tags: [], photos: [] };
+  let lat = e.lat ?? null, lon = e.lon ?? null, dirty = false;
+  const trips = entry ? [t] : [...upcoming(), ...finished()];
+  const d = document.createElement('dialog'); d.className = 'editor';
+  d.innerHTML = `<form>
+    <header><button type="button" class="eclose" aria-label="Batal">×</button><b>${entry ? 'Ubah tulisan' : 'Tulisan baru'}</b><button class="esave">Simpan</button></header>
+    <div class="ebody">
+      <div class="ephotos"><div class="thumbs edit" id="dph"></div><label class="eadd"><b>+</b>Foto<input type="file" id="dfile" accept="image/*" multiple hidden></label></div>
+      <input id="dj" class="etitle" maxlength="120" autocomplete="off" placeholder="Judul" aria-label="Judul" value="${esc(e.title)}">
+      <textarea id="di" class="etext" rows="6" maxlength="10000" placeholder="Ceritakan perjalananmu…" aria-label="Cerita">${esc(e.text)}</textarea>
+      <div class="erows">
+        <div class="erow"><i>▦</i><input id="dd" type="date" value="${e.date}" aria-label="Tanggal"><input id="dtm" type="time" value="${e.time || ''}" aria-label="Jam"></div>
+        <div class="erow"><i>⌖</i><input id="dpl" maxlength="120" autocomplete="off" placeholder="Lokasi" aria-label="Lokasi" value="${esc(e.place || '')}"><button type="button" id="dgps">Posisi saya</button></div>
+        <p class="small muted" id="dpin" role="status"></p>
+        <div class="erow"><i>#</i><input id="dh" autocomplete="off" autocapitalize="none" placeholder="kuliner anak belanja" aria-label="Hashtag" value="${esc(e.tags.map(g => '#' + g).join(' '))}"></div>
+        ${trips.length > 1 ? `<div class="erow"><i>▤</i><select id="dt" aria-label="Trip">${trips.map(x => `<option value="${esc(x.id)}"${x === t ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+      </div>
+      ${entry ? '<button type="button" class="btn danger" data-rm>Hapus tulisan</button>' : ''}
+    </div></form>`;
+  document.body.appendChild(d); d.onclose = () => d.remove();
+  const $s = s => d.querySelector(s), v = i => $s('#' + i).value.trim(), text = $s('#di');
   const pics = photoPicker(d, e.photos, '#dph', '#dfile');
-  if (entry) d.querySelector('[data-rm]').onclick = () => { if (!confirm('Hapus diary ' + e.title + '?')) return; t.diary = t.diary.filter(x => x !== e); dropPhotos([e]); save(); d.close(); redraw(); };
+  const fit = () => { text.style.height = 'auto'; text.style.height = text.scrollHeight + 4 + 'px'; };
+  const pinText = () => { $s('#dpin').innerHTML = lat == null ? '' : 'Titik peta tersimpan. <button type="button" class="link" id="dunpin">Hapus titik</button>'; const u = $s('#dunpin'); if (u) u.onclick = () => { lat = lon = null; dirty = true; pinText(); }; };
+  d.querySelector('form').addEventListener('input', () => { dirty = true; });
+  $s('#dfile').addEventListener('change', () => { dirty = true; });
+  $s('#dph').addEventListener('click', ev => { if (ev.target.closest('[data-del]')) dirty = true; }, true);
+  text.addEventListener('input', fit);
+  $s('#dgps').onclick = async ev => {
+    const b = ev.currentTarget; b.disabled = true; b.textContent = 'Mencari…';
+    try {
+      const g = await locate(() => {}); lat = g.lat; lon = g.lon; dirty = true; pinText();
+      if (!v('dpl')) { const near = await nearby(lat, lon).catch(() => []); if (!v('dpl') && near[0]) $s('#dpl').value = near[0].name; }
+    } catch { $s('#dpin').textContent = 'Posisi belum didapat. Cek izin lokasi, atau tulis nama tempatnya.'; }
+    b.disabled = false; b.textContent = 'Posisi saya';
+  };
+  const close = () => { if (!dirty || confirm('Buang tulisan yang belum disimpan?')) d.close(); };
+  $s('.eclose').onclick = close;
+  d.addEventListener('cancel', ev => { if (ev.target !== d) return; ev.preventDefault(); close(); }); // batal pilih foto juga memicu 'cancel'
+  d.querySelector('form').onsubmit = ev => {
+    ev.preventDefault();
+    if (pics.busy()) return alert('Foto masih diproses. Tunggu sebentar.');
+    if (!v('dj') && !v('di') && !$s('#dph').children.length) return $s('#dj').focus();
+    const to = $s('#dt') ? trips.find(x => x.id === v('dt')) : t;
+    Object.assign(e, { title: v('dj'), date: v('dd') || e.date, time: v('dtm'), zone: e.zone || zoneNow(), place: v('dpl'), lat, lon, text: v('di'), tags: [...new Set([...tagsIn(v('dh')), ...hashIn(v('di'))])], photos: pics.commit(redraw) });
+    if (!entry) diaryOf(to).push(e);
+    save(); d.close(); redraw();
+  };
+  if (entry) $s('[data-rm]').onclick = () => { if (!confirm('Hapus tulisan ' + (e.title || 'ini') + '?')) return; t.diary = t.diary.filter(x => x !== e); dropPhotos([e]); save(); d.close(); redraw(); };
+  d.showModal(); pinText(); fit();
+  // Seperti Journi: tulisan baru mulai dari memilih foto. Kalau dibatalkan, langsung menulis.
+  if (!entry) $s('#dfile').click();
 }
 
 // ---------- Lihat foto penuh ----------
@@ -1083,7 +1121,7 @@ function readSheet({ title, meta, text, tags = [], photos = [], point, onEdit })
   d.addEventListener('close', () => m.remove());
 }
 const readLog = (t, x, redraw) => { const l = t.legs.find(y => y.id === x.leg); readSheet({ title: x.name, meta: stamp(x.at, x.zone) + ' · ' + (l ? l.city : 'Tanpa kota'), text: x.desc, photos: x.photos, point: x.lat == null ? null : { lat: x.lat, lon: x.lon }, onEdit: () => logSheet(t, x, false, redraw) }); };
-const readDiary = (t, e, redraw) => readSheet({ title: e.title, meta: fmt(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + t.name, text: e.text, tags: e.tags, photos: e.photos, onEdit: () => diarySheet(t, e, redraw) });
+const readDiary = (t, e, redraw) => readSheet({ title: e.title || 'Tanpa judul', meta: fmt(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (e.time ? ', ' + hm(e.time) : '') + ' · ' + (e.place || t.name), point: e.lat == null ? null : { lat: e.lat, lon: e.lon }, text: e.text, tags: e.tags, photos: e.photos, onEdit: () => diarySheet(t, e, redraw) });
 
 // ---------- Momen: catatan tempat, diary, dan tempat yang dicentang ----------
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
@@ -1095,12 +1133,12 @@ function momentsOf(t) {
   const city = id => t.legs.find(l => l.id === id)?.city || '', logs = t.logs || [], linked = new Set(logs.map(x => x.place));
   return [
     ...logs.map(x => ({ kind: 'log', id: x.id, x, date: dayKey(x.at, x.zone), at: x.at, zone: x.zone, title: x.name, text: x.desc || '', tags: hashIn(x.desc || ''), photos: x.photos || [], where: city(x.leg), lat: x.lat, lon: x.lon })),
-    ...(t.diary || []).map(e => ({ kind: 'diary', id: e.id, x: e, date: e.date, at: e.made, title: e.title, text: e.text, tags: e.tags, photos: e.photos || [], where: 'Diary', lat: null, lon: null })),
+    ...(t.diary || []).map(e => ({ kind: 'diary', id: e.id, x: e, date: e.date, at: e.time ? zoned(e.date, e.time, e.zone) : e.made, timed: !!e.time, zone: e.zone, title: e.title || 'Tanpa judul', text: e.text, tags: e.tags, photos: e.photos || [], where: e.place || 'Diary', lat: e.lat ?? null, lon: e.lon ?? null })),
     ...t.legs.flatMap(l => l.places.filter(p => p.done && !linked.has(p.id)).map(p => ({ kind: 'place', id: p.id, date: p.doneAt ? dayKey(p.doneAt, p.zone || zoneNow()) : l.from, at: p.doneAt || 0, zone: p.zone, title: p.name, text: '', tags: [], photos: [], where: l.city, lat: p.lat ?? l.lat, lon: p.lon ?? l.lon }))),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
 }
 const openMoment = (t, m, redraw) => m.kind === 'log' ? readLog(t, m.x, redraw) : m.kind === 'diary' ? readDiary(t, m.x, redraw) : placeSheet(t, m.id, redraw);
-const hourOf = m => m.at && m.kind !== 'diary' ? new Date(m.at).toLocaleTimeString('id-ID', { timeZone: m.zone, hour: '2-digit', minute: '2-digit' }) : '';
+const hourOf = m => m.at && (m.kind !== 'diary' || m.timed) ? new Date(m.at).toLocaleTimeString('id-ID', { timeZone: m.zone, hour: '2-digit', minute: '2-digit' }) : '';
 function partOfDay(m) {
   const h = hourOf(m); if (!h) return '';
   const n = +h.slice(0, 2); return n < 4 ? ' malam' : n < 11 ? ' pagi' : n < 15 ? ' siang' : n < 19 ? ' sore' : ' malam';
@@ -1115,12 +1153,21 @@ const coverId = t => momentsOf(t).find(m => m.photos.length)?.photos[0];
 const coverImg = t => { const id = coverId(t); return id ? `<img data-lazy="${esc(id)}" alt="">` : '<span class="nophoto"></span>'; };
 
 // ---------- Menu bawah, menu titik tiga, tombol + ----------
-function navbar(t, on) {
-  const nav = document.getElementById('navbar');
-  nav.innerHTML = `<div class="segnav">${[['trip', 'Timeline'], ['peta', 'Peta'], ['rekap', 'Rekap']].map(([k, v]) => `<a href="#/${k}/${t.id}"${k === on ? ' class="on" aria-current="page"' : ''}>${v}</a>`).join('')}</div><button type="button" class="fab" aria-label="Tambah momen">+</button>`;
+const currentTrip = () => {
+  const id = location.hash.split('/')[2], up = upcoming();
+  return S.trips.find(x => x.id === id) || up.find(x => phaseOf(x) === 'during') || up[0] || finished()[0];
+};
+function navbar(page) {
+  const nav = document.getElementById('navbar'), t = currentTrip(), on = { sampul: 'trip', peta: 'peta', rekap: 'rekap' }[page];
+  nav.innerHTML = `<div class="segnav">${[['trip', 'Timeline'], ['peta', 'Peta'], ['rekap', 'Rekap']].map(([k, v]) => `<a href="${t ? '#/' + k + '/' + t.id : '#/edit/new'}"${k === on ? ' class="on" aria-current="page"' : ''}>${v}</a>`).join('')}</div><button type="button" class="fab" aria-label="Tambah">+</button>`;
+  // Di halaman ubah trip, pindah halaman membuang isian yang belum disimpan.
+  const leave = () => page !== 'edit' && !location.hash.startsWith('#/edit') || confirm('Perubahan trip belum disimpan. Tinggalkan halaman ini?');
+  nav.querySelectorAll('a').forEach(l => l.onclick = e => { if (!leave()) e.preventDefault(); });
   nav.querySelector('.fab').onclick = () => {
-    const again = () => redrawPage();
-    menu('Tambah momen', [['Catat tempat saya sekarang', () => catatHere(t, again)], ['Tulis keterangan & foto (tanpa GPS)', () => catatManual(t, again)], ['Tulis diary', () => diarySheet(t, null, again)]]);
+    if (!leave()) return;
+    const now = currentTrip(), newTrip = ['Trip baru', () => go('#/edit/new')];
+    if (!now) return go('#/edit/new');
+    menu('Tambah ke ' + now.name, [['Tulis diary', () => diarySheet(now, null, redrawPage)], ['Catat tempat saya sekarang', () => catatHere(now, redrawPage)], ['Catat tempat tanpa GPS', () => catatManual(now, redrawPage)], newTrip]);
   };
 }
 function menu(title, items) {
@@ -1149,7 +1196,7 @@ function tripView(id) {
   let last = '';
   const moment = (m, i) => {
     const day = m.date !== last ? (last = m.date, `<div class="dayhead"><h2>${m.date < t.start ? 'Sebelum berangkat' : 'Hari ' + (daysBetween(t.start, m.date) + 1) + (m.where && m.kind !== 'diary' ? ' di ' + esc(m.where) : '')}</h2><p class="small muted">${fmt(m.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></div>`) : '';
-    return `${day}<article class="moment" data-m="${i}" tabindex="0" role="button">${mosaic(m, dayTitle(m))}<div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="clamp">${esc(m.text)}</p>` : ''}${m.tags.length ? `<p class="dtags small">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}<p class="small muted">${[m.kind === 'diary' ? 'Diary' : m.where, hourOf(m)].filter(Boolean).map(esc).join(' · ')}</p></div></article>`;
+    return `${day}<article class="moment" data-m="${i}" tabindex="0" role="button">${mosaic(m, dayTitle(m))}<div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="clamp">${esc(m.text)}</p>` : ''}${m.tags.length ? `<p class="dtags small">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}<p class="small muted">${[m.where, hourOf(m)].filter(Boolean).map(esc).join(' · ')}</p></div></article>`;
   };
   set(`
   <div class="tophead"><a class="sq" href="#/" aria-label="Semua perjalanan">${BACK}</a><b>${esc(t.name)}</b><span class="row"><a class="sq" href="#/cari/${t.id}" aria-label="Cari">${FIND}</a><button type="button" class="sq" data-more aria-label="Menu trip">${DOTS_BTN}</button></span></div>
@@ -1162,7 +1209,6 @@ function tripView(id) {
     <div class="pills"><a href="#/rencana/${t.id}">Rencana &amp; jadwal</a><a href="#/checklist/${t.id}">Checklist</a><a href="#/cuaca">Cuaca</a><button type="button" id="backup">Simpan cadangan</button></div>
   </section>
   <section class="timeline">${ms.map(moment).join('') || '<div class="card empty"><h3>Belum ada momen</h3><p class="muted small" style="margin-top:6px">Ketuk tombol + untuk mencatat tempat atau menulis diary.</p></div>'}</section>`);
-  navbar(t, 'trip');
   lazyPhotos($app);
   $app.querySelectorAll('[data-more]').forEach(b => b.onclick = () => tripMenu(t));
   document.getElementById('backup').onclick = exportData;
@@ -1184,7 +1230,6 @@ function mapView(id) {
   set(`<div id="bigmap" aria-label="Peta perjalanan"></div>
   <div class="over fixed"><a class="sq" href="#/trip/${t.id}" aria-label="Kembali">${BACK}</a><button type="button" class="sq" data-more aria-label="Menu trip">${DOTS_BTN}</button></div>
   <div class="mapcard" id="mcard"></div>`);
-  navbar(t, 'peta');
   $app.querySelector('[data-more]').onclick = () => tripMenu(t);
   const card = document.getElementById('mcard');
   if (map) { map.remove(); map = null; }
@@ -1224,12 +1269,11 @@ function findView(id) {
     <div class="chips"><button type="button" data-all="0" aria-pressed="${!findAll}">Trip ini</button><button type="button" data-all="1" aria-pressed="${findAll}">Semua trip</button></div>
     <div id="dlist"></div>
   </div>`);
-  navbar(t, '');
   const box = document.getElementById('dlist');
   const list = () => {
     const words = findQ.toLowerCase().split(/\s+/).filter(Boolean);
     const got = rows.filter(({ t, m }) => words.every(w => w[0] === '#' ? m.tags.some(g => g.startsWith(w.slice(1))) : [m.title, m.text, m.where, t.name, ...m.tags].join(' ').toLowerCase().includes(w)));
-    box.innerHTML = got.map(({ t, m }, i) => `<button type="button" class="res" data-r="${i}">${m.photos.length ? `<img data-lazy="${esc(m.photos[0])}" alt="">` : ''}<span><span class="small muted">${fmt(m.date)} · ${esc(m.kind === 'diary' ? 'Diary' : m.where || 'Tempat')}${findAll ? ' · ' + esc(t.name) : ''}</span><b>${esc(m.title)}</b>${m.text ? `<span class="small clamp">${esc(m.text)}</span>` : ''}${m.tags.length ? `<span class="small dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</span>` : ''}</span></button>`).join('') || `<p class="note">${rows.length ? 'Tidak ada yang cocok.' : 'Belum ada momen.'}</p>`;
+    box.innerHTML = got.map(({ t, m }, i) => `<button type="button" class="res" data-r="${i}">${m.photos.length ? `<img data-lazy="${esc(m.photos[0])}" alt="">` : ''}<span><span class="small muted">${fmt(m.date)} · ${esc(m.where || 'Tempat')}${findAll ? ' · ' + esc(t.name) : ''}</span><b>${esc(m.title)}</b>${m.text ? `<span class="small clamp">${esc(m.text)}</span>` : ''}${m.tags.length ? `<span class="small dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</span>` : ''}</span></button>`).join('') || `<p class="note">${rows.length ? 'Tidak ada yang cocok.' : 'Belum ada momen.'}</p>`;
     lazyPhotos(box);
     box.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const r = got[+b.dataset.r]; openMoment(r.t, r.m, redrawPage); });
   };

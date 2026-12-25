@@ -249,3 +249,30 @@ body[data-page=peta] .leaflet-bottom { bottom: calc(80px + env(safe-area-inset-b
 .sheet::backdrop { background: #000a; }
 .nophoto { display: block; width: 100%; height: 100%; background: linear-gradient(135deg, #0b8c93, #183c48); }
 .oldtrip .nophoto { width: 76px; height: 76px; border-radius: 14px; flex: none; }
+.grouphead { margin: 6px 4px -4px; }
+.newtrip { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 104px; border: 2px dashed var(--line); border-radius: 20px; color: var(--check); text-decoration: none; font-weight: 700; }
+.newtrip b { font-size: 34px; line-height: 1; }
+.editor { position: fixed; inset: 0; width: 100%; max-width: 560px; height: 100%; max-height: 100%; margin: 0 auto; padding: 0; border: 0; background: var(--bg); color: var(--ink); overflow-y: auto; }
+.editor::backdrop { background: var(--bg); }
+.editor header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.editor header b { flex: 1; text-align: center; }
+.eclose { width: 44px; height: 44px; border: 0; border-radius: 13px; background: var(--card); color: var(--ink); font-size: 26px; }
+.esave { min-height: 44px; border: 0; border-radius: 13px; padding: 0 16px; background: var(--brand); color: #fff; font: 700 calc(15px * var(--fb)) var(--font); }
+.ebody { padding: 12px 14px calc(40px + env(safe-area-inset-bottom)); }
+.ephotos { display: flex; gap: 8px; overflow-x: auto; padding-top: 8px; padding-bottom: 6px; }
+.ephotos .thumbs { display: flex; flex-wrap: nowrap; gap: 8px; margin: 0; }
+.ephotos .thumbs:empty { display: none; }
+.ephotos .thumbs span { flex: none; }
+.ephotos .thumbs img { width: 180px; height: 180px; border-radius: 16px; object-fit: cover; }
+.eadd { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 110px; height: 180px; margin: 0; border: 2px dashed var(--line); border-radius: 16px; color: var(--check); font-weight: 700; cursor: pointer; }
+.ephotos .thumbs:empty + .eadd { width: 100%; }
+.eadd b { font-size: 34px; }
+.editor .etitle, .editor .etext { width: 100%; border: 0; background: none; color: var(--ink); padding: 10px 2px; border-radius: 0; }
+.editor .etitle { font-size: calc(24px * var(--fh)); font-weight: 700; }
+.editor .etext { font-family: var(--font); font-size: calc(17px * var(--fb)); line-height: 1.6; resize: none; overflow: hidden; min-height: 180px; }
+.erows { border-top: 1px solid var(--line); margin-top: 8px; }
+.erow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.erow i { width: 22px; flex: none; text-align: center; font-style: normal; color: var(--check); }
+.erow input, .erow select { flex: 1; min-width: 0; }
+.erow button { flex: none; min-height: 44px; border: 0; border-radius: 12px; padding: 0 12px; background: var(--card); color: var(--check); font: 700 calc(14px * var(--fb)) var(--font); }
+.editor [data-rm] { width: 100%; margin-top: 20px; }
