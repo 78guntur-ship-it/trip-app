@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#F4F1EC">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Trip">
 <title>Trip</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -17,14 +17,7 @@
 </head>
 <body>
 <main id="app" aria-live="polite"></main>
-<nav class="tabbar" aria-label="Menu utama">
-  <a href="#/" data-tab="trip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16l20-6-6 12-3-6-6-2"/></svg>Trip</a>
-  <a href="#/checklist" data-tab="checklist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5l1.5 1.5 3-3M3.5 16.5l1.5 1.5 3-3M12 7h9M12 17h9"/></svg>Checklist</a>
-  <a href="#/catat" data-tab="catat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Catat</a>
-  <a href="#/diary" data-tab="diary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13v16H5zM9 4v16M12 9h3M12 13h3"/></svg>Diary</a>
-  <a href="#/cuaca" data-tab="cuaca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg>Cuaca</a>
-  <a href="#/rekap" data-tab="rekap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Rekap</a>
-</nav>
+<nav id="navbar" aria-label="Menu trip"></nav>
 <script src="vendor/leaflet.js"></script>
 <script src="app.js"></script>
 </body>
