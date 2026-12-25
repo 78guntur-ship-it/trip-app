@@ -286,3 +286,5 @@ body[data-page=peta] .leaflet-bottom { bottom: calc(80px + env(safe-area-inset-b
 .thumbs.gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0; }
 .thumbs.gallery img { width: 100%; height: 170px; border-radius: 14px; }
 .thumbs.gallery img:first-child { grid-column: 1 / -1; height: 320px; }
+/* Layar penuh: ukuran dipaksa mengikuti layar, termasuk di Safari iPhone. */
+dialog.sheet.full, dialog.editor { position: fixed; top: 0; left: 0; right: 0; bottom: auto; width: 100vw; min-width: 0; max-width: min(560px, 100vw); height: 100vh; max-height: 100vh; height: 100dvh; max-height: 100dvh; margin: 0 auto; }

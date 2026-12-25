@@ -23,6 +23,7 @@ const FONTS = [
   ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
   ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
 ];
+const VERSION = 17; // samakan dengan sw.js
 const uiOf = () => ({ head: 100, body: 100, font: 'bulat', bg: '#000000', ...(S.ui || {}) });
 const COLORS = [['#000000', 'Hitam'], ['#0d1b24', 'Biru malam'], ['#0f201a', 'Hijau tua'], ['#24242a', 'Abu gelap'], ['#ffffff', 'Putih'], ['#f4f1ec', 'Krem'], ['#eaf4f4', 'Mint'], ['#fdeef2', 'Merah muda']];
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -656,6 +657,7 @@ function looksView() {
     <div class="card stack"><h3>Tipe tulisan</h3><div class="fonts">${FONTS.map(f => `<button data-font="${f[0]}" aria-pressed="${f[0] === u.font}" style='font-family:${f[2]}'>${f[1]}</button>`).join('')}</div></div>
     <div class="card"><p class="small muted">Contoh</p><h2 style="margin-top:4px">Shangri-La</h2><p style="margin-top:4px">29 Des – 1 Jan · 3 malam</p><p class="small muted">Biasanya 8°/-6°. Bawa jaket tebal!</p></div>
     <button class="btn ghost" id="uireset">Kembalikan ke awal</button>
+    <p class="small muted" style="text-align:center">Versi app ${VERSION}</p>
   </div>`);
   window.scrollTo(0, y);
   const put = x => { S.ui = { ...uiOf(), ...x }; save(); applyUi(); looksView(); };
@@ -1313,4 +1315,9 @@ window.addEventListener('hashchange', () => { document.querySelectorAll('dialog.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (!location.hash.startsWith('#/edit')) redrawPage(); remindCheck(); } });
 route();
 remindCheck(); setInterval(remindCheck, 20000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  // Versi baru langsung dipakai, asal tidak ada isian yang sedang terbuka.
+  let had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !document.querySelector('dialog[open]') && !location.hash.startsWith('#/edit')) location.reload(); had = true; });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+}
