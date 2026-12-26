@@ -23,19 +23,24 @@ const FONTS = [
   ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
   ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
 ];
-const VERSION = 17; // samakan dengan sw.js
-const uiOf = () => ({ head: 100, body: 100, font: 'bulat', bg: '#000000', ...(S.ui || {}) });
-const COLORS = [['#000000', 'Hitam'], ['#0d1b24', 'Biru malam'], ['#0f201a', 'Hijau tua'], ['#24242a', 'Abu gelap'], ['#ffffff', 'Putih'], ['#f4f1ec', 'Krem'], ['#eaf4f4', 'Mint'], ['#fdeef2', 'Merah muda']];
+const VERSION = 18; // samakan dengan sw.js
+const DEFAULT_UI = { head: 100, body: 100, font: 'bulat', paper: '#f6efdd', ink: '#9a4a2f', style: 'jurnal', title: 'tangan' };
+const uiOf = () => ({ ...DEFAULT_UI, ...(S.ui || {}) });
+const PAPERS = [['#f6efdd', 'Krem'], ['#111010', 'Hitam'], ['#ffffff', 'Putih'], ['#e8eef2', 'Biru muda'], ['#f8e9ea', 'Merah muda']];
+const INKS = [['#9a4a2f', 'Cokelat bata'], ['#1f4e79', 'Biru'], ['#5b3f8c', 'Ungu'], ['#b0305c', 'Merah muda'], ['#0e4d57', 'Hijau laut'], ['#3f6b3a', 'Hijau daun'], ['#3a3a3a', 'Arang']];
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, k) => '#' + rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * k).toString(16).padStart(2, '0')).join('');
 function applyUi() {
-  const u = uiOf(), root = document.documentElement, r = root.style;
-  const bg = /^#[0-9a-f]{6}$/i.test(u.bg) ? u.bg : '#000000', [x, y, z] = rgb(bg), dark = (0.2126 * x + 0.7152 * y + 0.0722 * z) / 255 < 0.5;
-  r.setProperty('--fh', u.head / 100); r.setProperty('--fb', u.body / 100);
-  r.setProperty('--font', (FONTS.find(f => f[0] === u.font) || FONTS[0])[2]);
+  const u = uiOf(), root = document.documentElement, r = root.style, hex = /^#[0-9a-f]{6}$/i;
+  const bg = hex.test(u.paper) ? u.paper : DEFAULT_UI.paper, ink = hex.test(u.ink) ? u.ink : DEFAULT_UI.ink;
+  const [x, y, z] = rgb(bg), dark = (0.2126 * x + 0.7152 * y + 0.0722 * z) / 255 < 0.5;
+  const font = (FONTS.find(f => f[0] === u.font) || FONTS[0])[2], hand = u.title !== 'biasa';
+  r.setProperty('--fh', u.head / 100); r.setProperty('--fb', u.body / 100); r.setProperty('--font', font);
+  r.setProperty('--hand', hand ? 'Tangan, "Bradley Hand", cursive' : font); r.setProperty('--hs', hand ? 1 : 0.76);
+  root.classList.toggle('polos', u.style === 'polos');
   const vars = dark
-    ? { bg, card: mix(bg, '#ffffff', 0.09), field: mix(bg, '#ffffff', 0.14), line: mix(bg, '#ffffff', 0.18), ink: '#f2f5f6', muted: '#a7b2b7', check: '#4fd0d6' }
-    : { bg, card: bg.toLowerCase() === '#ffffff' ? '#f2f5f5' : mix(bg, '#ffffff', 0.75), field: '#ffffff', line: mix(bg, '#000000', 0.13), ink: '#1c2a30', muted: '#596970', check: '#087a81' };
+    ? { bg, card: mix(bg, '#ffffff', 0.06), field: mix(bg, '#ffffff', 0.11), line: mix(bg, '#ffffff', 0.2), rule: mix(bg, '#ffffff', 0.1), margin: '#6e3b36', ink: '#f1eadb', muted: '#aaa393', brand: ink, check: mix(ink, '#ffffff', 0.5) }
+    : { bg, card: mix(bg, '#ffffff', 0.65), field: '#fffdf8', line: mix(bg, '#000000', 0.15), rule: mix(bg, '#000000', 0.09), margin: '#e29a92', ink: '#2b2a27', muted: '#6f685a', brand: ink, check: ink };
   Object.entries(vars).forEach(([k, v]) => r.setProperty('--' + k, v));
   r.colorScheme = dark ? 'dark' : 'light';
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', bg);
@@ -195,13 +200,12 @@ function tick() {
     el.querySelectorAll('b').forEach((b, i) => { b.textContent = p2([d, h, m, s][i]); });
   });
 }
-function planeSvg(pct, light) {
+function planeSvg(pct) {
   const x = 16 + (284 * pct);
-  const c1 = light ? '#96F2D7' : '#A61E4D', c2 = light ? '#3F8892' : '#E9B6C8', pl = light ? '#FFFFFF' : '#1B1F24';
   return '<svg class="path" viewBox="0 0 318 26" preserveAspectRatio="none" role="img" aria-label="Penantian ' + Math.round(pct * 100) + ' persen selesai">' +
-    '<circle cx="8" cy="13" r="5" fill="' + c1 + '"/><path d="M16 13H300" stroke="' + c2 + '" stroke-width="2" stroke-dasharray="5 5"/><path d="M16 13H' + x + '" stroke="' + c1 + '" stroke-width="2.5"/>' +
-    '<path transform="translate(' + (x - 252) + ' 0)" d="M248 13l-9-7h4l8 5.5h9a2 2 0 0 1 0 3h-9l-8 5.5h-4z" fill="' + pl + '"/>' +
-    '<path d="M306 4v18" stroke="' + pl + '" stroke-width="2"/><path d="M306 4h10l-3 4 3 4h-10z" fill="#FF8787"/></svg>';
+    '<circle cx="8" cy="13" r="5" style="fill:var(--check)"/><path d="M16 13H300" style="stroke:var(--line)" stroke-width="2" stroke-dasharray="5 5"/><path d="M16 13H' + x + '" style="stroke:var(--check)" stroke-width="2.5"/>' +
+    '<path transform="translate(' + (x - 252) + ' 0)" d="M248 13l-9-7h4l8 5.5h9a2 2 0 0 1 0 3h-9l-8 5.5h-4z" style="fill:var(--ink)"/>' +
+    '<path d="M306 4v18" style="stroke:var(--ink)" stroke-width="2"/><path d="M306 4h10l-3 4 3 4h-10z" fill="#FF8787"/></svg>';
 }
 function confetti() {
   const box = document.createElement('div'); box.className = 'confetti';
@@ -221,21 +225,20 @@ async function home() {
   tabs('trip');
   const list = upcoming().slice(0, 2), qs = quotes(), qi = (S.quote || 0) % qs.length;
   const now = new Date();
-  // Dua trip terdekat tampil sebagai kartu hitung mundur, sisanya sebagai baris.
-  const row = x => `<a class="oldtrip" href="#/trip/${x.id}">${coverImg(x)}<span><b>${esc(x.name)}</b><small>${range(x.start, x.end)}</small></span></a>`;
-  const group = (label, trips) => trips.length ? `<h3 class="grouphead">${label}</h3>` + trips.map(x => list.includes(x) ? tripCard(x, list.indexOf(x)) : row(x)).join('') : '';
+  // Daftar bernomor seperti buku jurnal; dua trip terdekat membawa hitung mundur dan cuaca.
+  let no = 0;
+  const entry = x => `<a class="g2" href="#/trip/${x.id}"><span class="no">${++no}.</span><span><b class="tn">${esc(x.name)}</b><small>${range(x.start, x.end)}${x.legs.length ? ' · ' + x.legs.length + ' kota' : ''}</small></span></a>` + (list.includes(x) ? tripCard(x) : '');
+  const group = (label, trips) => trips.length ? `<h3 class="g1">${label}</h3>` + trips.map(entry).join('') : '';
   set(`
-  <div class="between" style="align-items:flex-end">
-    <div><p class="small muted" style="font-weight:600">${now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short' })}</p><h1>Perjalanan saya</h1></div>
-    <div class="row"><a class="iconbtn" href="#/tampilan" aria-label="Pengaturan tampilan"><b aria-hidden="true" style="font-size:17px">Aa</b></a><a class="iconbtn" href="#/edit/new" aria-label="Tambah trip"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a></div>
-  </div>
-  <div class="stack" style="margin-top:14px">
-    <button class="quote" id="q">${SPARK}<div><b>${esc(qs[qi])}</b><span>${qi + 1}/${qs.length}</span></div></button>
+  <div class="between" style="align-items:center"><p class="small muted">${now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })}</p><div class="row"><a class="iconbtn" href="#/tampilan" aria-label="Pengaturan tampilan"><b aria-hidden="true" style="font-size:17px">Aa</b></a><a class="iconbtn" href="#/edit/new" aria-label="Tambah trip"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a></div></div>
+  <h1 class="home">Perjalanan Saya</h1>
+  <div class="journal">
     ${group('Sedang berjalan', upcoming().filter(x => phaseOf(x) === 'during'))}
     ${group('Akan datang', upcoming().filter(x => phaseOf(x) !== 'during'))}
-    ${upcoming().length ? '' : `<div class="card empty"><h3>Belum ada rencana trip</h3><p class="muted small" style="margin-top:6px">${finished().length ? 'Perjalanan lama tetap bisa dibuka di bawah.' : 'Tambahkan trip pertama dan mulai hitung mundur.'}</p></div>`}
-    <a class="newtrip" href="#/edit/new"><b>+</b><span>Trip baru</span></a>
+    ${upcoming().length ? '' : `<h3 class="g1">Belum ada rencana trip</h3><p class="muted small g1">${finished().length ? 'Perjalanan lama tetap bisa dibuka di bawah.' : 'Tambahkan trip pertama dan mulai hitung mundur.'}</p>`}
+    <a class="g2 newtrip" href="#/edit/new"><span class="no">+</span><span><b class="tn">Trip baru</b></span></a>
     ${group('Sudah selesai', finished())}
+    <button class="quote" id="q">${SPARK}<div><b>${esc(qs[qi])}</b><span>${qi + 1}/${qs.length}</span></div></button>
     <a class="btn ghost" href="#/rekap">Rekap &amp; cadangan data</a>
   </div>`);
   // Kalimat berganti sendiri tiap 7 detik; ketuk untuk langsung ke berikutnya.
@@ -254,14 +257,14 @@ async function home() {
     const f = await forecast(leg.lat, leg.lon), w = dayWx(f, date);
     if (phaseOf(t) === 'during' && f?.current) {
       const k = kindOf(f.current.weather_code);
-      el.innerHTML = wxIcon(k) + `<div class="grow"><p style="font-weight:600">${WORD[k]}</p><p class="small sub">${w ? 'Hari ini ' + deg(w.hi) + '/' + deg(w.lo) + (w.pop != null ? ' · hujan ' + w.pop + '%' : '') : ''}</p></div><b class="big">${deg(f.current.temperature_2m)}</b>`;
+      el.innerHTML = wxIcon(k) + `<div class="grow"><p style="font-weight:600">${WORD[k]}</p><p class="small muted">${w ? 'Hari ini ' + deg(w.hi) + '/' + deg(w.lo) + (w.pop != null ? ' · hujan ' + w.pop + '%' : '') : ''}</p></div><b class="big">${deg(f.current.temperature_2m)}</b>`;
       continue;
     }
-    if (w) el.innerHTML = wxIcon(w.kind) + `<div class="grow"><p style="font-weight:600">${esc(leg.city)} ${fmt(date)} · ${deg(w.hi)}/${deg(w.lo)}</p><p class="small sub">${WORD[w.kind]}${w.pop != null ? ' · hujan ' + w.pop + '%' : ''}. ${esc(tipFor(w, leg.city) || 'Siap-siap liburan!')}</p></div>`;
+    if (w) el.innerHTML = wxIcon(w.kind) + `<div class="grow"><p style="font-weight:600">${esc(leg.city)} ${fmt(date)} · ${deg(w.hi)}/${deg(w.lo)}</p><p class="small muted">${WORD[w.kind]}${w.pop != null ? ' · hujan ' + w.pop + '%' : ''}. ${esc(tipFor(w, leg.city) || 'Siap-siap liburan!')}</p></div>`;
     else {
       const c = await climate(leg.lat, leg.lon, leg.from, leg.to);
-      el.innerHTML = c ? wxIcon(c.rain >= 50 ? 'rain' : 'partly') + `<div class="grow"><p style="font-weight:600">${esc(leg.city)} · biasanya ${deg(c.hi)}/${deg(c.lo)}</p><p class="small sub">Rata-rata 5 tahun, hari hujan ${c.rain}%. ${esc(tipFor(c, leg.city) || '')}</p></div>`
-        : `<p class="small sub">Cuaca belum tersedia (offline?).</p>`;
+      el.innerHTML = c ? wxIcon(c.rain >= 50 ? 'rain' : 'partly') + `<div class="grow"><p style="font-weight:600">${esc(leg.city)} · biasanya ${deg(c.hi)}/${deg(c.lo)}</p><p class="small muted">Rata-rata 5 tahun, hari hujan ${c.rain}%. ${esc(tipFor(c, leg.city) || '')}</p></div>`
+        : `<p class="small muted">Cuaca belum tersedia (offline?).</p>`;
     }
   }
 }
@@ -276,21 +279,19 @@ function duringBody(t) {
   const out = leg ? leaveMs(t, leg.to) : 0;
   // Hari pindah dihitung untuk kota berikutnya; di kota terakhir hari pulang ikut dihitung.
   const cityDay = leg ? daysBetween(leg.from, iso(today0())) + 1 : 0, cityDays = leg ? daysBetween(leg.from, leg.to) + (next ? 0 : 1) : 0;
-  return `<div><p class="small sub" style="font-weight:600">Hari ${daysBetween(t.start, iso(today0())) + 1} dari ${daysBetween(t.start, t.end) + 1}${home > now ? ' · pulang dalam' : ' · hari terakhir'}</p>${home > now ? countTiles(home) : ''}</div>
-    ${leg ? `<div class="citynow"><p class="eyebrow">Sekarang di</p><div class="between" style="align-items:center"><h2>${esc(leg.city)}</h2><span class="badge">Hari ${cityDay} dari ${Math.max(cityDay, cityDays)}</span></div>
-      <div class="wxbox" id="wx-${t.id}"><p class="small sub">Memuat cuaca…</p></div>
-      ${out > now ? `<p class="small sub" style="font-weight:600">${next ? 'Lanjut ke ' + esc(next.city) + ' dalam' : 'Sisa waktu di ' + esc(leg.city)}</p>${countTiles(out, ' mini')}` : ''}</div>` : ''}`;
+  return `<p class="jh">Hari ke-${daysBetween(t.start, iso(today0())) + 1} dari ${daysBetween(t.start, t.end) + 1} hari, ${home > now ? 'pulang dalam…' : 'hari terakhir'}</p>${home > now ? countTiles(home) : ''}
+    ${leg ? `<div class="wave"></div><div class="between citynow"><p>Sekarang di <b>${esc(leg.city)}</b></p><span class="stamp">hari ${cityDay}/${Math.max(cityDay, cityDays)}</span></div>
+      <div class="wxbox" id="wx-${t.id}"><p class="small muted">Memuat cuaca…</p></div>
+      ${out > now ? `<p class="jh">${next ? 'Lanjut ke ' + esc(next.city) + ' dalam…' : 'Sisa waktu di ' + esc(leg.city)}</p>${countTiles(out, ' mini')}` : ''}` : ''}`;
 }
-function tripCard(t, i) {
-  const ph = phaseOf(t), n = daysBetween(iso(today0()), t.start), cls = 't0', light = true;
+function tripCard(t) {
+  const ph = phaseOf(t), today = iso(today0()), n = daysBetween(today, t.start), leg = legToday(t), cover = coverId(t);
   const created = t.created || t.start, total = Math.max(1, (startMs(t) - parse(created).getTime()) / DAY + 30);
-  const pct = ph === 'before' ? Math.min(0.97, Math.max(0.03, 1 - n / total)) : 1;
-  const badge = ph === 'during' ? 'Sedang jalan!' : n <= 1 ? (n === 0 ? 'Hari H!' : 'Besok!') : n <= 7 ? 'H-' + n : n <= 30 ? 'H-' + n : '';
-  const head = `<div class="between"><div><p class="eyebrow">Trip ${i + 1}${t.legs.length ? ' · ' + t.legs.length + ' kota' : ''}</p><h2 style="margin-top:3px">${esc(t.name)}</h2><p class="small sub" style="margin-top:1px">${range(t.start, t.end)}</p></div>${badge ? `<span class="badge">${badge}</span>` : ''}</div>`;
-  const body = ph === 'during'
-    ? duringBody(t)
-    : `<div class="tiles" data-count="${startMs(t)}">${['hari', 'jam', 'menit', 'detik'].map(l => `<div class="tile"><b>00</b><span>${l}</span></div>`).join('')}</div>${planeSvg(pct, light)}`;
-  return `<a class="trip ${cls}" href="#/trip/${t.id}"><div class="tcover">${coverImg(t)}</div>${head}${body}${ph === 'during' ? '' : `<div class="wxbox" id="wx-${t.id}"><p class="small sub">Memuat cuaca…</p></div>`}</a>`;
+  const cap = ph === 'during' ? (leg ? leg.city + ', ' : '') + 'hari ke-' + (daysBetween(t.start, today) + 1) : n <= 0 ? 'Hari H!' : 'H-' + n;
+  const pol = cover ? `<a class="pol" href="#/trip/${t.id}"><img data-lazy="${esc(cover)}" alt="Foto sampul ${esc(t.name)}"><span class="cap">${esc(cap)}</span></a>` : '';
+  const body = ph === 'during' ? duringBody(t)
+    : `<p class="jh">${n <= 1 ? (n === 1 ? 'Besok berangkat!' : 'Hari berangkat!') : 'Berangkat dalam…'}</p>${countTiles(startMs(t))}${planeSvg(Math.min(0.97, Math.max(0.03, 1 - n / total)))}<div class="wxbox" id="wx-${t.id}"><p class="small muted">Memuat cuaca…</p></div>`;
+  return `<div class="jentry">${pol}<div class="jcard">${body}</div></div>`;
 }
 
 async function planView(id) {
@@ -419,7 +420,7 @@ function editView(id) {
       save(); go('#/trip/' + t.id);
     };
     const del = document.getElementById('deltrip');
-    if (del) del.onclick = () => { if (confirm('Hapus trip ' + t.name + '? Data centang ikut hilang.')) { dropPhotos(allLogs(S.trips.find(x => x.id === t.id) || {})); S.trips = S.trips.filter(x => x.id !== t.id); save(); go('#/'); } };
+    if (del) del.onclick = () => { if (confirm('Hapus trip ' + t.name + '? Data centang ikut hilang.')) { const old = S.trips.find(x => x.id === t.id) || {}; dropPhotos([...allLogs(old), { photos: old.coverOwn ? [old.cover] : [] }]); S.trips = S.trips.filter(x => x.id !== t.id); save(); go('#/'); } };
   };
   draw();
 }
@@ -474,7 +475,7 @@ function recapList() {
 }
 async function exportData() {
     const photos = {};
-    for (const i of S.trips.flatMap(t => allLogs(t).flatMap(x => x.photos || []))) { const d = await getPhoto(i).catch(() => null); if (d) photos[i] = d; }
+    for (const i of new Set(S.trips.flatMap(t => [...allLogs(t).flatMap(x => x.photos || []), ...(t.coverOwn ? [t.cover] : [])]))) { const d = await getPhoto(i).catch(() => null); if (d) photos[i] = d; }
     const name = 'trip-cadangan-' + iso(today0()) + '.json', file = new File([JSON.stringify({ ...S, photos }, null, 1)], name, { type: 'application/json' });
     // Unduhan sering tidak jalan dari ikon Home Screen iPhone, jadi pakai menu Bagikan.
     if (navigator.standalone && navigator.canShare?.({ files: [file] })) return void navigator.share({ files: [file] }).catch(() => {});
@@ -646,26 +647,28 @@ function packTypeSheet(t, ty, draw) {
 function looksView() {
   tabs('tampilan');
   const u = uiOf(), row = (k, label) => `<div class="sizer"><b>${label}</b><button data-k="${k}" data-by="-10" aria-label="Kecilkan ${label}"${u[k] <= 80 ? ' disabled' : ''}>A−</button><output>${u[k]}%</output><button data-k="${k}" data-by="10" aria-label="Besarkan ${label}"${u[k] >= 150 ? ' disabled' : ''}>A+</button></div>`;
+  const pick = (key, items) => `<div class="seg">${items.map(([v, l]) => `<button data-set="${key}" data-v="${v}" aria-pressed="${u[key] === v}">${l}</button>`).join('')}</div>`;
+  const dots = (key, items) => `<div class="dots">${items.map(([v, l]) => `<button data-set="${key}" data-v="${v}" aria-pressed="${u[key] === v}" aria-label="${l}" title="${l}" style="background:${v}"></button>`).join('')}<label class="more-color" aria-label="Warna lain">+<input type="color" data-color="${key}" value="${esc(u[key])}"></label></div>`;
   const y = window.scrollY;
   set(`
-  <a class="iconbtn" href="#/" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a>
-  <h1 style="margin-top:14px">Pengaturan tampilan</h1>
-  <div class="stack" style="margin-top:16px">
-    <div class="card stack"><h3>Warna latar</h3><div class="swatches">${COLORS.map(c => `<button data-bgc="${c[0]}" aria-pressed="${c[0] === u.bg}"><i style="background:${c[0]}"></i>${c[1]}</button>`).join('')}</div>
-      <label class="between" style="align-items:center;margin:0">Warna lain<input type="color" id="bgpick" value="${esc(u.bg)}"></label></div>
-    <div class="card stack"><h3>Ukuran</h3>${row('head', 'Kepala')}${row('body', 'Anak')}<p class="small muted">Kepala = judul dan angka besar. Anak = isi, tanggal, dan keterangan di bawahnya.</p></div>
-    <div class="card stack"><h3>Tipe tulisan</h3><div class="fonts">${FONTS.map(f => `<button data-font="${f[0]}" aria-pressed="${f[0] === u.font}" style='font-family:${f[2]}'>${f[1]}</button>`).join('')}</div></div>
-    <div class="card"><p class="small muted">Contoh</p><h2 style="margin-top:4px">Shangri-La</h2><p style="margin-top:4px">29 Des – 1 Jan · 3 malam</p><p class="small muted">Biasanya 8°/-6°. Bawa jaket tebal!</p></div>
+  <a class="back" href="#/">‹ Kembali</a>
+  <h1>Pengaturan</h1>
+  <div class="stack" style="margin-top:14px">
+    <h3>Gaya</h3>${pick('style', [['jurnal', 'Buku jurnal'], ['polos', 'Kertas polos']])}
+    <h3>Warna kertas</h3>${dots('paper', PAPERS)}
+    <h3>Warna tinta angka &amp; tombol</h3>${dots('ink', INKS)}
+    <h3>Ukuran tulisan</h3><div class="card stack">${row('head', 'Judul')}${row('body', 'Isi teks')}</div>
+    <h3>Huruf judul &amp; cerita</h3>${pick('title', [['tangan', 'Tulisan tangan'], ['biasa', 'Huruf biasa']])}
+    <h3>Huruf keterangan</h3><div class="fonts">${FONTS.map(f => `<button data-set="font" data-v="${f[0]}" aria-pressed="${f[0] === u.font}" style='font-family:${f[2]}'>${f[1]}</button>`).join('')}</div>
     <button class="btn ghost" id="uireset">Kembalikan ke awal</button>
     <p class="small muted" style="text-align:center">Versi app ${VERSION}</p>
   </div>`);
   window.scrollTo(0, y);
   const put = x => { S.ui = { ...uiOf(), ...x }; save(); applyUi(); looksView(); };
   $app.querySelectorAll('[data-k]').forEach(b => b.onclick = () => put({ [b.dataset.k]: Math.min(150, Math.max(80, u[b.dataset.k] + +b.dataset.by)) }));
-  $app.querySelectorAll('[data-bgc]').forEach(b => b.onclick = () => put({ bg: b.dataset.bgc }));
-  document.getElementById('bgpick').onchange = e => put({ bg: e.target.value });
-  $app.querySelectorAll('[data-font]').forEach(b => b.onclick = () => put({ font: b.dataset.font }));
-  document.getElementById('uireset').onclick = () => put({ head: 100, body: 100, font: 'bulat', bg: '#000000' });
+  $app.querySelectorAll('[data-set]').forEach(b => b.onclick = () => put({ [b.dataset.set]: b.dataset.v }));
+  $app.querySelectorAll('[data-color]').forEach(i => i.onchange = () => put({ [i.dataset.color]: i.value }));
+  document.getElementById('uireset').onclick = () => put(DEFAULT_UI);
 }
 
 // ---------- Pesawat dan kereta ----------
@@ -1160,7 +1163,7 @@ const dayTitle = m => fmt(m.date, { weekday: 'long' }) + partOfDay(m) + ', ' + f
 const seePhoto = window.IntersectionObserver && new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { seePhoto.unobserve(e.target); loadPhoto(e.target); } }), { rootMargin: '700px' });
 const loadPhoto = i => getPhoto(i.dataset.lazy).then(d => { if (d) i.src = d; }).catch(() => {});
 function lazyPhotos(root) { seePhoto?.disconnect(); root.querySelectorAll('img[data-lazy]').forEach(i => seePhoto ? seePhoto.observe(i) : loadPhoto(i)); }
-const coverId = t => momentsOf(t).find(m => m.photos.length)?.photos[0];
+const coverId = t => { const all = momentsOf(t).flatMap(m => m.photos); return t.cover && (t.coverOwn || all.includes(t.cover)) ? t.cover : all[0]; };
 const coverImg = t => { const id = coverId(t); return id ? `<img data-lazy="${esc(id)}" alt="">` : '<span class="nophoto"></span>'; };
 
 // ---------- Menu bawah, menu titik tiga, tombol + ----------
@@ -1169,16 +1172,16 @@ const currentTrip = () => {
   return S.trips.find(x => x.id === id) || up.find(x => phaseOf(x) === 'during') || up[0] || finished()[0];
 };
 function navbar(page) {
-  const nav = document.getElementById('navbar'), t = currentTrip(), on = { sampul: 'trip', peta: 'peta', rekap: 'rekap' }[page];
-  nav.innerHTML = `<div class="segnav">${[['trip', 'Timeline'], ['peta', 'Peta'], ['rekap', 'Rekap']].map(([k, v]) => `<a href="${t ? '#/' + k + '/' + t.id : '#/edit/new'}"${k === on ? ' class="on" aria-current="page"' : ''}>${v}</a>`).join('')}</div><button type="button" class="fab" aria-label="Tambah">+</button>`;
+  const nav = document.getElementById('navbar'), t = currentTrip(), on = { sampul: 'trip', peta: 'peta' }[page];
+  nav.innerHTML = `<div class="segnav">${[['trip', 'Timeline'], ['peta', 'Peta']].map(([k, v]) => `<a href="${t ? '#/' + k + '/' + t.id : '#/edit/new'}"${k === on ? ' class="on" aria-current="page"' : ''}>${v}</a>`).join('')}<button type="button" class="go">⌖ Catat tempat sekarang</button></div>`;
   // Di halaman ubah trip, pindah halaman membuang isian yang belum disimpan.
   const leave = () => page !== 'edit' && !location.hash.startsWith('#/edit') || confirm('Perubahan trip belum disimpan. Tinggalkan halaman ini?');
   nav.querySelectorAll('a').forEach(l => l.onclick = e => { if (!leave()) e.preventDefault(); });
-  nav.querySelector('.fab').onclick = () => {
+  nav.querySelector('.go').onclick = () => {
     if (!leave()) return;
-    const now = currentTrip(), newTrip = ['Trip baru', () => go('#/edit/new')];
+    const now = currentTrip();
     if (!now) return go('#/edit/new');
-    menu('Tambah ke ' + now.name, [['Tulis diary', () => diarySheet(now, null, redrawPage)], ['Catat tempat saya sekarang', () => catatHere(now, redrawPage)], ['Catat tempat tanpa GPS', () => catatManual(now, redrawPage)], newTrip]);
+    catatHere(now, redrawPage);
   };
 }
 function menu(title, items) {
@@ -1189,45 +1192,68 @@ function menu(title, items) {
   d.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { d.close(); items[+b.dataset.i][1](); });
   d.showModal();
 }
-const tripMenu = t => menu(t.name, [['Rencana & jadwal', () => go('#/rencana/' + t.id)], ['Checklist barang', () => go('#/checklist/' + t.id)], ['Cuaca', () => go('#/cuaca')], ['Edit trip', () => go('#/edit/' + t.id)], ['Pengaturan tampilan', () => go('#/tampilan')], ['Semua perjalanan', () => go('#/')]]);
+const tripMenu = t => menu(t.name, [['Tulis diary', () => diarySheet(t, null, redrawPage)], ['Catat tempat tanpa GPS', () => catatManual(t, redrawPage)], ['Ganti sampul', () => coverSheet(t)], ['Rekap & peta', () => go('#/rekap/' + t.id)], ['Rencana & jadwal', () => go('#/rencana/' + t.id)], ['Checklist barang', () => go('#/checklist/' + t.id)], ['Cuaca', () => go('#/cuaca')], ['Edit trip', () => go('#/edit/' + t.id)], ['Pengaturan tampilan', () => go('#/tampilan')], ['Semua perjalanan', () => go('#/')], ['Trip baru', () => go('#/edit/new')]]);
 function redrawPage() { const y = window.scrollY; route(); window.scrollTo(0, y); }
 
 // ---------- Sampul + timeline ----------
-function mosaic(m, stampText) {
+function mosaic(m) {
   const p = m.photos; if (!p.length) return '';
   const cell = (id, cls, extra = '') => `<span class="ph${cls}"><img data-lazy="${esc(id)}" alt="Foto">${extra}</span>`;
-  const label = `<span class="pstamp">${esc(stampText)}<small>${esc(m.where)}</small></span>`, more = p.length > 3 ? `<span class="pmore">+${p.length - 3}</span>` : '';
-  if (p.length === 1) return `<div class="mos">${cell(p[0], ' wide', label)}</div>`;
-  return `<div class="mos">${cell(p[0], '', label)}${cell(p[1], '')}${p.length > 2 ? cell(p[2], ' wide', more) : ''}</div>`;
+  const more = p.length > 3 ? `<span class="pmore">+${p.length - 3}</span>` : '';
+  if (p.length === 1) return `<div class="mos">${cell(p[0], ' wide')}</div>`;
+  return `<div class="mos">${cell(p[0], p.length > 2 ? ' wide' : '')}${cell(p[1], '')}${p.length > 2 ? cell(p[2], '', more) : ''}</div>`;
 }
 function tripView(id) {
   tabs('sampul');
   const t = S.trips.find(x => x.id === id); if (!t) return go('#/');
-  const ms = momentsOf(t), ph = phaseOf(t), n = daysBetween(iso(today0()), t.start), cities = [...new Set(t.legs.map(l => l.city))];
+  const ms = momentsOf(t), ph = phaseOf(t), n = daysBetween(iso(today0()), t.start), cover = coverId(t);
   let last = '';
   const moment = (m, i) => {
-    const day = m.date !== last ? (last = m.date, `<div class="dayhead"><h2>${m.date < t.start ? 'Sebelum berangkat' : 'Hari ' + (daysBetween(t.start, m.date) + 1) + (m.where && m.kind !== 'diary' ? ' di ' + esc(m.where) : '')}</h2><p class="small muted">${fmt(m.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></div>`) : '';
-    return `${day}<article class="moment" data-m="${i}" tabindex="0" role="button">${mosaic(m, dayTitle(m))}<div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="clamp">${esc(m.text)}</p>` : ''}${m.tags.length ? `<p class="dtags small">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}<p class="small muted">${[m.where, hourOf(m)].filter(Boolean).map(esc).join(' · ')}</p></div></article>`;
+    const day = m.date !== last ? (last = m.date, `<div class="dayhead"><h2>${fmt(m.date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><p class="small muted">${m.date < t.start ? 'Sebelum berangkat' : 'Hari ' + (daysBetween(t.start, m.date) + 1) + (m.where && m.kind !== 'diary' ? ' di ' + esc(m.where) : '')}</p></div>`) : '';
+    return `${day}<article class="moment" data-m="${i}" tabindex="0" role="button"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="clamp">${esc(m.text)}</p>` : ''}${m.tags.length ? `<p class="dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}<p class="small muted">${[hourOf(m), m.where].filter(Boolean).map(esc).join(' · ')}</p></div>${mosaic(m)}</article>`;
   };
+  const tools = `<a class="sq" href="#/cari/${t.id}" aria-label="Cari">${FIND}</a><button type="button" class="sq" data-more aria-label="Menu trip">${DOTS_BTN}</button>`;
   set(`
-  <div class="tophead"><a class="sq" href="#/" aria-label="Semua perjalanan">${BACK}</a><b>${esc(t.name)}</b><span class="row"><a class="sq" href="#/cari/${t.id}" aria-label="Cari">${FIND}</a><button type="button" class="sq" data-more aria-label="Menu trip">${DOTS_BTN}</button></span></div>
-  <header class="hero">${coverImg(t)}<div class="over"><a class="sq" href="#/" aria-label="Semua perjalanan">${BACK}</a><span class="row"><a class="sq" href="#/cari/${t.id}" aria-label="Cari">${FIND}</a><button type="button" class="sq" data-more aria-label="Menu trip">${DOTS_BTN}</button></span></div>
-    <div class="ttl"><h1>${esc(t.name)}</h1><p>${ms.length} momen${ph === 'before' ? ' · ' + n + ' hari lagi' : ''}</p></div></header>
-  <section class="info">
-    <p><i>▣</i>Hanya tersimpan di HP ini</p>
-    <p><i>⌖</i>${esc(cities.join(', ') || 'Belum ada kota')}</p>
-    <p><i>▦</i>${daysBetween(t.start, t.end) + 1} hari, mulai ${fmt(t.start, { day: 'numeric', month: 'long', year: 'numeric' })}</p>
-    <div class="pills"><a href="#/rencana/${t.id}">Rencana &amp; jadwal</a><a href="#/checklist/${t.id}">Checklist</a><a href="#/cuaca">Cuaca</a><button type="button" id="backup">Simpan cadangan</button></div>
-  </section>
-  <section class="timeline">${ms.map(moment).join('') || '<div class="card empty"><h3>Belum ada momen</h3><p class="muted small" style="margin-top:6px">Ketuk tombol + untuk mencatat tempat atau menulis diary.</p></div>'}</section>`);
+  <div class="tophead"><a class="sq" href="#/" aria-label="Semua perjalanan">${BACK}</a><b>${esc(t.name)}</b><span class="row">${tools}</span></div>
+  <div class="between" style="align-items:center"><a class="back" href="#/">‹ Perjalanan</a><span class="row">${tools}</span></div>
+  <h1>${esc(t.name)}</h1>
+  <p class="muted small">${range(t.start, t.end)} · ${t.legs.length} kota · ${ms.length} momen${ph === 'before' ? ' · ' + n + ' hari lagi' : ''}</p>
+  <div class="pol cover">${cover ? `<img data-lazy="${esc(cover)}" alt="Foto sampul">` : '<span class="nophoto"></span>'}<button type="button" class="ganti" id="chcover">Ganti sampul</button><span class="cap">${esc(t.name)}</span></div>
+  <div class="pills"><button type="button" class="main" id="nd">✎ Tulis diary</button><a href="#/checklist/${t.id}">Checklist</a><a href="#/cuaca">Cuaca</a><a href="#/rencana/${t.id}">Rencana</a><a href="#/rekap/${t.id}">Rekap</a><button type="button" id="backup">Simpan cadangan</button></div>
+  <section class="timeline">${ms.map(moment).join('') || '<div class="dayhead"><h2>Belum ada momen</h2><p class="muted small">Catat tempat lewat tombol di bawah, atau ketuk Tulis diary.</p></div>'}</section>`);
   lazyPhotos($app);
   $app.querySelectorAll('[data-more]').forEach(b => b.onclick = () => tripMenu(t));
   document.getElementById('backup').onclick = exportData;
+  document.getElementById('nd').onclick = () => diarySheet(t, null, redrawPage);
+  document.getElementById('chcover').onclick = () => coverSheet(t);
   $app.querySelectorAll('[data-m]').forEach(el => {
     el.onclick = () => openMoment(t, ms[+el.dataset.m], redrawPage);
     el.onkeydown = e => { if (e.key === 'Enter') el.click(); };
   });
   onScroll();
+}
+// Pilih sampul trip: dari foto momen, atau foto lain dari galeri.
+function coverSheet(t) {
+  const ids = [...new Set(momentsOf(t).flatMap(m => m.photos))], current = coverId(t);
+  const d = document.createElement('dialog'); d.className = 'sheet full';
+  d.innerHTML = `<header><button type="button" class="eclose" data-x aria-label="Tutup">×</button><b>Ganti sampul</b><span style="width:44px"></span></header>
+    <div class="ebody stack"><label class="btn">Pilih dari galeri<input type="file" accept="image/*" id="cvfile" hidden></label>
+    ${ids.length ? `<p class="small muted">Atau ketuk salah satu foto perjalanan ini.</p><div class="covergrid">${ids.map(i => `<button type="button" data-c="${esc(i)}" aria-pressed="${i === current}" aria-label="Jadikan sampul"><img data-photo="${esc(i)}" alt=""></button>`).join('')}</div>` : ''}
+    ${t.cover ? '<button type="button" class="btn ghost" data-auto>Kembali ke otomatis (foto pertama)</button>' : ''}</div>`;
+  document.body.appendChild(d); d.onclose = () => d.remove();
+  const use = (id, own) => {
+    if (t.coverOwn && t.cover && t.cover !== id) dropPhotos([{ photos: [t.cover] }]);
+    if (id) Object.assign(t, { cover: id, coverOwn: own }); else { delete t.cover; delete t.coverOwn; }
+    save(); d.close(); redrawPage();
+  };
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelectorAll('[data-c]').forEach(b => b.onclick = () => use(b.dataset.c, false));
+  const auto = d.querySelector('[data-auto]'); if (auto) auto.onclick = () => use(null);
+  d.querySelector('#cvfile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const id = uid() + uid(); await putPhoto(id, await shrink(f)); use(id, true); } catch { alert('Foto tidak bisa disimpan.'); }
+  };
+  showPhotos(d); d.showModal();
 }
 const onScroll = () => { const h = document.querySelector('.tophead'); if (h) h.classList.toggle('show', window.scrollY > 320); };
 window.addEventListener('scroll', onScroll, { passive: true });
@@ -1249,7 +1275,7 @@ function mapView(id) {
   map = L.map('bigmap', { zoomControl: false, attributionControl: true });
   const china = useAmap(pts), pos = p => toMap(china, p.lat, p.lon), colors = ['#7a3fa0', '#d81b72', '#1d8bd1', '#e8871e', '#1f7a54'];
   baseMap(map, china);
-  if (ms.length > 1) L.polyline(ms.map(pos), { color: '#0b8c93', weight: 3, dashArray: '4 8' }).addTo(map);
+  if (ms.length > 1) L.polyline(ms.map(pos), { color: uiOf().ink, weight: 3, dashArray: '4 8' }).addTo(map);
   let at = Math.min(mapAt[t.id] ?? ms.length - 1, ms.length - 1);
   const show = (i, move) => {
     at = mapAt[t.id] = (i + ms.length) % ms.length;
