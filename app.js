@@ -23,7 +23,7 @@ const FONTS = [
   ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
   ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
 ];
-const VERSION = 19; // samakan dengan sw.js
+const VERSION = 20; // samakan dengan sw.js
 const DEFAULT_UI = { head: 100, body: 100, font: 'bulat', paper: '#f6efdd', ink: '#9a4a2f', style: 'jurnal', title: 'tangan' };
 const uiOf = () => ({ ...DEFAULT_UI, ...(S.ui || {}) });
 const PAPERS = [['#f6efdd', 'Krem'], ['#111010', 'Hitam'], ['#ffffff', 'Putih'], ['#e8eef2', 'Biru muda'], ['#f8e9ea', 'Merah muda']];
@@ -1213,10 +1213,19 @@ function tripView(id) {
   tabs('sampul');
   const t = S.trips.find(x => x.id === id); if (!t) return go('#/');
   const ms = momentsOf(t), ph = phaseOf(t), n = daysBetween(iso(today0()), t.start), cover = coverId(t);
-  let last = '';
+  // Nomor 1, 2, 3 mulai lagi tiap tanggal. Momen yang digeser (t.sub) jadi A, B, C di bawah nomor di atasnya.
+  let last = '', no = 0, abc = 0;
   const moment = (m, i) => {
-    const day = m.date !== last ? (last = m.date, `<div class="dayhead"><h2>${fmt(m.date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><p class="small muted">${m.date < t.start ? 'Sebelum berangkat' : 'Hari ' + (daysBetween(t.start, m.date) + 1) + (m.where && m.kind !== 'diary' ? ' di ' + esc(m.where) : '')}</p></div>`) : '';
-    return `${day}<article class="moment" data-m="${i}" tabindex="0" role="button"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="clamp">${esc(m.text)}</p>` : ''}${m.tags.length ? `<p class="dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}<p class="small muted">${[hourOf(m), m.where].filter(Boolean).map(esc).join(' · ')}</p></div>${mosaic(m)}</article>`;
+    let day = '';
+    if (m.date !== last) {
+      last = m.date; no = 0;
+      day = `<div class="dayhead"><h2>${fmt(m.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2><p class="small muted">${m.date < t.start ? 'Sebelum berangkat' : 'Hari ' + (daysBetween(t.start, m.date) + 1) + (m.where && m.kind !== 'diary' ? ' di ' + esc(m.where) : '')}</p></div>`;
+    }
+    const sub = !!t.sub?.[m.id] && no > 0, first = !sub && no === 0;
+    if (sub) abc++; else { no++; abc = 0; }
+    const label = sub ? String.fromCharCode(65 + (abc - 1) % 26) : no;
+    const move = first ? '' : `<button type="button" class="indent" data-sub="${esc(m.id)}" aria-label="${sub ? 'Kembalikan jadi nomor' : 'Geser jadi A, B, C'}">${sub ? '←' : '→'}</button>`;
+    return `${day}<article class="moment${sub ? ' sub' : ''}" data-m="${i}" tabindex="0" role="button"><span class="lbl">${label}.</span><div class="mbody"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="clamp">${esc(m.text)}</p>` : ''}${m.tags.length ? `<p class="dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}<p class="small muted">${[hourOf(m), m.where].filter(Boolean).map(esc).join(' · ')}</p></div>${mosaic(m)}</div>${move}</article>`;
   };
   const tools = `<a class="sq" href="#/cari/${t.id}" aria-label="Cari">${FIND}</a><button type="button" class="sq" data-more aria-label="Menu trip">${DOTS_BTN}</button>`;
   set(`
@@ -1234,7 +1243,13 @@ function tripView(id) {
   document.getElementById('chcover').onclick = () => coverSheet(t);
   $app.querySelectorAll('[data-m]').forEach(el => {
     el.onclick = () => openMoment(t, ms[+el.dataset.m], redrawPage);
-    el.onkeydown = e => { if (e.key === 'Enter') el.click(); };
+    el.onkeydown = e => { if (e.key === 'Enter' && e.target === el) el.click(); };
+  });
+  $app.querySelectorAll('[data-sub]').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const id = b.dataset.sub; t.sub = t.sub || {};
+    if (b.closest('.moment').classList.contains('sub')) delete t.sub[id]; else t.sub[id] = 1;
+    save(); redrawPage();
   });
   onScroll();
 }
