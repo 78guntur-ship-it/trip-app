@@ -23,7 +23,7 @@ const FONTS = [
   ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
   ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
 ];
-const VERSION = 18; // samakan dengan sw.js
+const VERSION = 19; // samakan dengan sw.js
 const DEFAULT_UI = { head: 100, body: 100, font: 'bulat', paper: '#f6efdd', ink: '#9a4a2f', style: 'jurnal', title: 'tangan' };
 const uiOf = () => ({ ...DEFAULT_UI, ...(S.ui || {}) });
 const PAPERS = [['#f6efdd', 'Krem'], ['#111010', 'Hitam'], ['#ffffff', 'Putih'], ['#e8eef2', 'Biru muda'], ['#f8e9ea', 'Merah muda']];
@@ -1173,7 +1173,7 @@ const currentTrip = () => {
 };
 function navbar(page) {
   const nav = document.getElementById('navbar'), t = currentTrip(), on = { sampul: 'trip', peta: 'peta' }[page];
-  nav.innerHTML = `<div class="segnav">${[['trip', 'Timeline'], ['peta', 'Peta']].map(([k, v]) => `<a href="${t ? '#/' + k + '/' + t.id : '#/edit/new'}"${k === on ? ' class="on" aria-current="page"' : ''}>${v}</a>`).join('')}<button type="button" class="go">⌖ Catat tempat sekarang</button></div>`;
+  nav.innerHTML = `<div class="segnav">${[['trip', 'Timeline'], ['peta', 'Peta']].map(([k, v]) => `<a href="${t ? '#/' + k + '/' + t.id : '#/edit/new'}"${k === on ? ' class="on" aria-current="page"' : ''}>${v}</a>`).join('')}<button type="button" class="go">⌖ Catat tempat sekarang</button></div><button type="button" class="fab" aria-label="Semua menu">+</button>`;
   // Di halaman ubah trip, pindah halaman membuang isian yang belum disimpan.
   const leave = () => page !== 'edit' && !location.hash.startsWith('#/edit') || confirm('Perubahan trip belum disimpan. Tinggalkan halaman ini?');
   nav.querySelectorAll('a').forEach(l => l.onclick = e => { if (!leave()) e.preventDefault(); });
@@ -1183,16 +1183,22 @@ function navbar(page) {
     if (!now) return go('#/edit/new');
     catatHere(now, redrawPage);
   };
+  nav.querySelector('.fab').onclick = () => { if (leave()) allMenu(currentTrip()); };
 }
 function menu(title, items) {
   const d = document.createElement('dialog'); d.className = 'sheet menu';
-  d.innerHTML = `<div class="stack"><h2>${esc(title)}</h2>${items.map((x, i) => `<button type="button" class="btn ghost" data-i="${i}">${esc(x[0])}</button>`).join('')}<button type="button" class="btn cancel" data-x>Batal</button></div>`;
+  d.innerHTML = `<div class="stack"><h2>${esc(title)}</h2><div class="menugrid">${items.map((x, i) => `<button type="button" class="btn ghost" data-i="${i}">${esc(x[0])}</button>`).join('')}</div><button type="button" class="btn cancel" data-x>Batal</button></div>`;
   document.body.appendChild(d); d.onclose = () => d.remove();
   d.querySelector('[data-x]').onclick = () => d.close();
   d.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { d.close(); items[+b.dataset.i][1](); });
   d.showModal();
 }
-const tripMenu = t => menu(t.name, [['Tulis diary', () => diarySheet(t, null, redrawPage)], ['Catat tempat tanpa GPS', () => catatManual(t, redrawPage)], ['Ganti sampul', () => coverSheet(t)], ['Rekap & peta', () => go('#/rekap/' + t.id)], ['Rencana & jadwal', () => go('#/rencana/' + t.id)], ['Checklist barang', () => go('#/checklist/' + t.id)], ['Cuaca', () => go('#/cuaca')], ['Edit trip', () => go('#/edit/' + t.id)], ['Pengaturan tampilan', () => go('#/tampilan')], ['Semua perjalanan', () => go('#/')], ['Trip baru', () => go('#/edit/new')]]);
+// Satu daftar untuk tombol + dan tombol titik tiga: semua menu ada di sini.
+function allMenu(t) {
+  const trip = t ? [['✎ Tulis diary', () => diarySheet(t, null, redrawPage)], ['Catat tanpa GPS', () => catatManual(t, redrawPage)], ['Cari', () => go('#/cari/' + t.id)], ['Rekap trip', () => go('#/rekap/' + t.id)], ['Rencana & jadwal', () => go('#/rencana/' + t.id)], ['Checklist barang', () => go('#/checklist/' + t.id)], ['Ganti sampul', () => coverSheet(t)], ['Edit trip', () => go('#/edit/' + t.id)]] : [];
+  menu(t ? t.name : 'Menu', [...trip, ['Cuaca', () => go('#/cuaca')], ['Semua perjalanan', () => go('#/')], ['Trip baru', () => go('#/edit/new')], ['Rekap semua & pulihkan', () => go('#/rekap')], ['Simpan cadangan', exportData], ['Pengaturan', () => go('#/tampilan')]]);
+}
+const tripMenu = allMenu;
 function redrawPage() { const y = window.scrollY; route(); window.scrollTo(0, y); }
 
 // ---------- Sampul + timeline ----------
