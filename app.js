@@ -23,7 +23,7 @@ const FONTS = [
   ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
   ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
 ];
-const VERSION = 22; // samakan dengan sw.js
+const VERSION = 23; // samakan dengan sw.js
 const DEFAULT_UI = { head: 100, body: 100, font: 'bulat', paper: '#f6efdd', ink: '#9a4a2f', style: 'jurnal', title: 'tangan' };
 const uiOf = () => ({ ...DEFAULT_UI, ...(S.ui || {}) });
 const PAPERS = [['#f6efdd', 'Krem'], ['#111010', 'Hitam'], ['#ffffff', 'Putih'], ['#e8eef2', 'Biru muda'], ['#f8e9ea', 'Merah muda']];

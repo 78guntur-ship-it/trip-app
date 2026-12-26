@@ -27,13 +27,12 @@ function exportDom(t, only) {
   };
   const list = ms.map((m, i) => ({ m, i, city: cityOf(t, m) })).filter(x => !only || x.city === only);
   const face = (only && list.flatMap(x => x.m.photos)[0]) || cover;
-  // Sampul sendiri satu halaman, lalu tiap kota mulai di halaman baru. Tanggal mengalir di dalamnya.
-  let last = '', town = null, html = `<div data-block="page"><h1>${esc(only || t.name)}</h1><p class="muted small">${only ? esc(t.name) + ' · ' : ''}${range(t.start, t.end)} · ${list.length} momen</p>${face ? `<div class="pol cover"><img data-x="${esc(face)}" alt=""><span class="cap">${esc(only || t.name)}</span></div>` : ''}</div>`;
-  list.forEach(({ m, i, city }) => {
+  // Semua mengalir seperti di app; halaman baru hanya kalau halaman sebelumnya sudah penuh.
+  let last = '', html = `<div data-block="flow"><h1>${esc(only || t.name)}</h1><p class="muted small">${only ? esc(t.name) + ' · ' : ''}${range(t.start, t.end)} · ${list.length} momen</p>${face ? `<div class="pol cover"><img data-x="${esc(face)}" alt=""><span class="cap">${esc(only || t.name)}</span></div>` : ''}</div>`;
+  list.forEach(({ m, i }) => {
     const head = m.date !== last ? dayHead(t, m) : ''; last = m.date;
-    const newPage = town === null || (city && city !== town); if (city || town === null) town = city;
     const tags = m.tags.length ? `<p class="dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : '';
-    html += `<div data-block="${newPage ? 'page' : 'flow'}">${head}<article class="moment${marks[i].sub ? ' sub' : ''}"><span class="lbl">${marks[i].label}.</span><div class="mbody"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="xtext">${esc(m.text)}</p>` : ''}${tags}<p class="small muted">${[hourOf(m), m.where].filter(Boolean).map(esc).join(' · ')}</p></div>${pics(m.photos)}</div></article></div>`;
+    html += `<div data-block="flow">${head}<article class="moment${marks[i].sub ? ' sub' : ''}"><span class="lbl">${marks[i].label}.</span><div class="mbody"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="xtext">${esc(m.text)}</p>` : ''}${tags}<p class="small muted">${[hourOf(m), m.where].filter(Boolean).map(esc).join(' · ')}</p></div>${pics(m.photos)}</div></article></div>`;
   });
   const box = document.createElement('main');
   box.className = 'xp'; box.innerHTML = html;
@@ -86,27 +85,23 @@ function exportOps(box) {
   return ops;
 }
 
-// Tentukan potongan halaman. Tanggal baru selalu halaman baru; selebihnya potong di sela baris atau foto.
+// Tentukan potongan halaman: di sela catatan, baris, atau foto.
 function exportPages(box, ops, avail) {
-  const top = box.getBoundingClientRect().top, blocks = [...box.querySelectorAll('[data-block]')].map(el => { const r = el.getBoundingClientRect(); const head = el.querySelector('.dayhead'); return { y0: r.top - top, y1: r.bottom - top, page: el.dataset.block === 'page', head: head ? head.getBoundingClientRect().height + 70 : 0 }; });
-  const sections = [];
-  blocks.forEach(b => { if (b.page || !sections.length) sections.push([b]); else sections.at(-1).push(b); });
+  const top = box.getBoundingClientRect().top, blocks = [...box.querySelectorAll('[data-block]')].map(el => { const r = el.getBoundingClientRect(); const head = el.querySelector('.dayhead'); return { y0: r.top - top, y1: r.bottom - top, head: head ? head.getBoundingClientRect().height + 70 : 0 }; });
   const pages = [], atoms = ops.filter(o => o.atom);
-  for (const sec of sections) {
-    let start = sec[0].y0 - 14; const end = sec.at(-1).y1 + 8;
-    while (end - start > avail) {
+  let start = blocks[0].y0 - 14; const end = blocks.at(-1).y1 + 8;
+  while (end - start > avail) {
       const limit = start + avail;
-      const between = sec.map(b => b.y0).filter(y => y <= limit && y > start + avail * .55).at(-1);
+      const between = blocks.map(b => b.y0).filter(y => y <= limit && y > start + avail * .55).at(-1);
       let cut = between ?? limit, hit;
       while ((hit = atoms.find(a => a.y0 < cut && a.y1 > cut && a.y0 > start + 1))) cut = hit.y0 - 1;
       // Judul tanggal jangan tertinggal sendirian di kaki halaman.
-      const lone = sec.find(b => b.head && b.y0 > start + 40 && b.y0 < cut && cut < b.y0 + b.head);
+      const lone = blocks.find(b => b.head && b.y0 > start + 40 && b.y0 < cut && cut < b.y0 + b.head);
       if (lone) cut = lone.y0;
       if (cut <= start + 40) cut = limit;
       pages.push([start, cut]); start = cut;
     }
-    pages.push([start, end]);
-  }
+  pages.push([start, end]);
   return pages;
 }
 
