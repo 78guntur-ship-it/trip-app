@@ -331,3 +331,11 @@ h1.home { font-size: min(calc(48px * var(--fh) * var(--hs)), 12vw); white-space:
 .mbody .ph { height: 100px; }
 .mbody .ph.wide { height: 180px; }
 .indent { flex: none; width: 40px; height: 40px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); color: var(--check); font: 800 18px var(--font); cursor: pointer; }
+.back { font: 700 calc(24px * var(--hs))/1 var(--hand); }
+/* Halaman export: disusun di luar layar, tanpa kemiringan (diputar saat digambar). */
+main.xp { position: fixed; left: -10000px; top: 0; max-width: none; margin: 0; padding: 20px 16px 30px 48px; }
+.polos main.xp { padding-left: 18px; }
+.xp .pol, .xp .mos { transform: none !important; }
+.xp .xtext { white-space: pre-line; overflow-wrap: anywhere; font: 700 calc(23px * var(--fb) * var(--hs))/1.3 var(--hand); }
+.xp h1, .xp h3, .xp .mtext p { overflow-wrap: anywhere; }
+.xpage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 12px; }
