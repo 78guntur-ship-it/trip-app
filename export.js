@@ -88,7 +88,13 @@ function exportOps(box) {
 // Tentukan potongan halaman: di sela catatan, baris, atau foto.
 function exportPages(box, ops, avail) {
   const top = box.getBoundingClientRect().top, blocks = [...box.querySelectorAll('[data-block]')].map(el => { const r = el.getBoundingClientRect(); const head = el.querySelector('.dayhead'); return { y0: r.top - top, y1: r.bottom - top, head: head ? head.getBoundingClientRect().height + 70 : 0 }; });
-  const pages = [], atoms = ops.filter(o => o.atom);
+  // Judul, cerita, dan jam satu catatan tidak dipisah halaman; judul tanggal ikut catatan pertamanya.
+  // Hanya cerita yang lebih panjang dari satu halaman yang bersambung, di sela baris.
+  const whole = [...box.querySelectorAll('.mtext')].map(el => {
+    const head = el.closest('[data-block]').querySelector('.dayhead');
+    return { y0: (head || el).getBoundingClientRect().top - top, y1: el.getBoundingClientRect().bottom - top };
+  }).filter(k => k.y1 - k.y0 < avail - 20);
+  const pages = [], atoms = [...ops.filter(o => o.atom), ...whole];
   let start = blocks[0].y0 - 14; const end = blocks.at(-1).y1 + 8;
   while (end - start > avail) {
       const limit = start + avail;
