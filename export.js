@@ -2,9 +2,16 @@
    berdasarkan tata letak asli dari browser. Tanpa pustaka luar dan bisa offline. */
 'use strict';
 
+// Kota sebuah momen: dari catatannya; diary (atau catatan tanpa kota) ikut kota pada tanggal itu.
+function cityOf(t, m) {
+  if (m.kind !== 'diary' && m.where) return m.where;
+  const l = t.legs.find(x => m.date >= x.from && m.date < x.to) || (m.date === t.end ? t.legs.at(-1) : null);
+  return l?.city || '';
+}
 function exportSheet(t) {
-  const days = [...new Set(momentsOf(t).map(m => m.date))];
-  menu('Export JPEG', [['Semua hari', () => exportRun(t, null)], ...days.map(d => [fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }), () => exportRun(t, d)])]);
+  const ms = momentsOf(t), used = new Set(ms.map(m => cityOf(t, m)));
+  const cities = [...new Set(t.legs.map(l => l.city))].filter(c => used.has(c));
+  menu('Export Trip', [['Seluruh Trip', () => exportRun(t, null)], ...cities.map(c => [c, () => exportRun(t, c)])]);
 }
 
 // Susunan yang sama dengan timeline, tanpa tombol. Cerita ditulis penuh dan semua foto ikut.
@@ -18,13 +25,15 @@ function exportDom(t, only) {
     }
     return out;
   };
-  let last = '', html = `<div data-block="page"><h1>${esc(t.name)}</h1><p class="muted small">${range(t.start, t.end)} · ${t.legs.length} kota · ${ms.length} momen</p>${cover ? `<div class="pol cover"><img data-x="${esc(cover)}" alt=""><span class="cap">${esc(t.name)}</span></div>` : ''}</div>`;
-  ms.forEach((m, i) => {
-    if (only && m.date !== only) return;
-    const first = m.date !== last; last = m.date;
-    const head = first ? dayHead(t, m) : '';
+  const list = ms.map((m, i) => ({ m, i, city: cityOf(t, m) })).filter(x => !only || x.city === only);
+  const face = (only && list.flatMap(x => x.m.photos)[0]) || cover;
+  // Sampul sendiri satu halaman, lalu tiap kota mulai di halaman baru. Tanggal mengalir di dalamnya.
+  let last = '', town = null, html = `<div data-block="page"><h1>${esc(only || t.name)}</h1><p class="muted small">${only ? esc(t.name) + ' · ' : ''}${range(t.start, t.end)} · ${list.length} momen</p>${face ? `<div class="pol cover"><img data-x="${esc(face)}" alt=""><span class="cap">${esc(only || t.name)}</span></div>` : ''}</div>`;
+  list.forEach(({ m, i, city }) => {
+    const head = m.date !== last ? dayHead(t, m) : ''; last = m.date;
+    const newPage = town === null || (city && city !== town); if (city || town === null) town = city;
     const tags = m.tags.length ? `<p class="dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : '';
-    html += `<div data-block="${first ? 'page' : 'flow'}">${head}<article class="moment${marks[i].sub ? ' sub' : ''}"><span class="lbl">${marks[i].label}.</span><div class="mbody"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="xtext">${esc(m.text)}</p>` : ''}${tags}<p class="small muted">${[hourOf(m), m.where].filter(Boolean).map(esc).join(' · ')}</p></div>${pics(m.photos)}</div></article></div>`;
+    html += `<div data-block="${newPage ? 'page' : 'flow'}">${head}<article class="moment${marks[i].sub ? ' sub' : ''}"><span class="lbl">${marks[i].label}.</span><div class="mbody"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="xtext">${esc(m.text)}</p>` : ''}${tags}<p class="small muted">${[hourOf(m), m.where].filter(Boolean).map(esc).join(' · ')}</p></div>${pics(m.photos)}</div></article></div>`;
   });
   const box = document.createElement('main');
   box.className = 'xp'; box.innerHTML = html;
@@ -79,7 +88,7 @@ function exportOps(box) {
 
 // Tentukan potongan halaman. Tanggal baru selalu halaman baru; selebihnya potong di sela baris atau foto.
 function exportPages(box, ops, avail) {
-  const top = box.getBoundingClientRect().top, blocks = [...box.querySelectorAll('[data-block]')].map(el => { const r = el.getBoundingClientRect(); return { y0: r.top - top, y1: r.bottom - top, page: el.dataset.block === 'page' }; });
+  const top = box.getBoundingClientRect().top, blocks = [...box.querySelectorAll('[data-block]')].map(el => { const r = el.getBoundingClientRect(); const head = el.querySelector('.dayhead'); return { y0: r.top - top, y1: r.bottom - top, page: el.dataset.block === 'page', head: head ? head.getBoundingClientRect().height + 70 : 0 }; });
   const sections = [];
   blocks.forEach(b => { if (b.page || !sections.length) sections.push([b]); else sections.at(-1).push(b); });
   const pages = [], atoms = ops.filter(o => o.atom);
@@ -90,6 +99,9 @@ function exportPages(box, ops, avail) {
       const between = sec.map(b => b.y0).filter(y => y <= limit && y > start + avail * .55).at(-1);
       let cut = between ?? limit, hit;
       while ((hit = atoms.find(a => a.y0 < cut && a.y1 > cut && a.y0 > start + 1))) cut = hit.y0 - 1;
+      // Judul tanggal jangan tertinggal sendirian di kaki halaman.
+      const lone = sec.find(b => b.head && b.y0 > start + 40 && b.y0 < cut && cut < b.y0 + b.head);
+      if (lone) cut = lone.y0;
       if (cut <= start + 40) cut = limit;
       pages.push([start, cut]); start = cut;
     }
@@ -131,7 +143,7 @@ function exportDraw(ops, [from, to], W, H, pad, scale) {
 
 async function exportRun(t, only) {
   const d = document.createElement('dialog'); d.className = 'sheet full';
-  d.innerHTML = `<header><button type="button" class="eclose" aria-label="Tutup">×</button><b>Export JPEG</b><span style="width:44px"></span></header><div class="ebody stack"><p class="muted" data-status>Menyiapkan halaman…</p><div data-out class="stack"></div></div>`;
+  d.innerHTML = `<header><button type="button" class="eclose" aria-label="Tutup">×</button><b>Export Trip</b><span style="width:44px"></span></header><div class="ebody stack"><p class="muted" data-status>Menyiapkan halaman…</p><div data-out class="stack"></div></div>`;
   document.body.appendChild(d);
   let box, urls = [];
   d.onclose = () => { urls.forEach(u => URL.revokeObjectURL(u)); box?.remove(); d.remove(); };

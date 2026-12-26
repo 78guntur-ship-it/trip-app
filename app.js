@@ -23,7 +23,7 @@ const FONTS = [
   ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
   ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
 ];
-const VERSION = 21; // samakan dengan sw.js
+const VERSION = 22; // samakan dengan sw.js
 const DEFAULT_UI = { head: 100, body: 100, font: 'bulat', paper: '#f6efdd', ink: '#9a4a2f', style: 'jurnal', title: 'tangan' };
 const uiOf = () => ({ ...DEFAULT_UI, ...(S.ui || {}) });
 const PAPERS = [['#f6efdd', 'Krem'], ['#111010', 'Hitam'], ['#ffffff', 'Putih'], ['#e8eef2', 'Biru muda'], ['#f8e9ea', 'Merah muda']];
@@ -1195,7 +1195,7 @@ function menu(title, items) {
 }
 // Satu daftar untuk tombol + dan tombol titik tiga: semua menu ada di sini.
 function allMenu(t) {
-  const trip = t ? [['✎ Tulis diary', () => diarySheet(t, null, redrawPage)], ['Catat tanpa GPS', () => catatManual(t, redrawPage)], ['Cari', () => go('#/cari/' + t.id)], ['Rekap Trip', () => go('#/rekap/' + t.id)], ['Rencana & jadwal', () => go('#/rencana/' + t.id)], ['Checklist barang', () => go('#/checklist/' + t.id)], ['Ganti sampul', () => coverSheet(t)], ['Edit Trip', () => go('#/edit/' + t.id)], ['Export JPEG', () => exportSheet(t)]] : [];
+  const trip = t ? [['✎ Tulis diary', () => diarySheet(t, null, redrawPage)], ['Catat tanpa GPS', () => catatManual(t, redrawPage)], ['Cari', () => go('#/cari/' + t.id)], ['Rekap Trip', () => go('#/rekap/' + t.id)], ['Rencana & jadwal', () => go('#/rencana/' + t.id)], ['Checklist barang', () => go('#/checklist/' + t.id)], ['Ganti sampul', () => coverSheet(t)], ['Edit Trip', () => go('#/edit/' + t.id)], ['Export Trip', () => exportSheet(t)]] : [];
   menu(t ? t.name : 'Menu', [...trip, ['Cuaca', () => go('#/cuaca')], ['Semua Trip', () => go('#/')], ['Trip baru', () => go('#/edit/new')], ['Rekap semua & pulihkan', () => go('#/rekap')], ['Simpan cadangan', exportData], ['Pengaturan', () => go('#/tampilan')]]);
 }
 const tripMenu = allMenu;
@@ -1238,7 +1238,7 @@ function tripView(id) {
   <h1>${esc(t.name)}</h1>
   <p class="muted small">${range(t.start, t.end)} · ${t.legs.length} kota · ${ms.length} momen${ph === 'before' ? ' · ' + n + ' hari lagi' : ''}</p>
   <div class="pol cover">${cover ? `<img data-lazy="${esc(cover)}" alt="Foto sampul">` : '<span class="nophoto"></span>'}<button type="button" class="ganti" id="chcover">Ganti sampul</button><span class="cap">${esc(t.name)}</span></div>
-  <div class="pills"><button type="button" class="main" id="nd">✎ Tulis diary</button><a href="#/checklist/${t.id}">Checklist</a><a href="#/cuaca">Cuaca</a><a href="#/rencana/${t.id}">Rencana</a><a href="#/rekap/${t.id}">Rekap</a><button type="button" id="jpeg">Export JPEG</button><button type="button" id="backup">Simpan cadangan</button></div>
+  <div class="pills"><button type="button" class="main" id="nd">✎ Tulis diary</button><button type="button" class="main" id="jpeg">⇪ Export Trip</button><a href="#/checklist/${t.id}">Checklist</a><a href="#/cuaca">Cuaca</a><a href="#/rencana/${t.id}">Rencana</a><a href="#/rekap/${t.id}">Rekap</a><button type="button" id="backup">Simpan cadangan</button></div>
   <section class="timeline">${ms.map(moment).join('') || '<div class="dayhead"><h2>Belum ada momen</h2><p class="muted small">Catat tempat lewat tombol di bawah, atau ketuk Tulis diary.</p></div>'}</section>`);
   lazyPhotos($app);
   $app.querySelectorAll('[data-more]').forEach(b => b.onclick = () => tripMenu(t));
