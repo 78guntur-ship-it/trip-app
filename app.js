@@ -23,7 +23,7 @@ const FONTS = [
   ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
   ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
 ];
-const VERSION = 25; // samakan dengan sw.js
+const VERSION = 26; // samakan dengan sw.js
 const DEFAULT_UI = { head: 100, body: 100, font: 'bulat', paper: '#f6efdd', ink: '#9a4a2f', style: 'jurnal', title: 'tangan' };
 const uiOf = () => ({ ...DEFAULT_UI, ...(S.ui || {}) });
 const PAPERS = [['#f6efdd', 'Krem'], ['#111010', 'Hitam'], ['#ffffff', 'Putih'], ['#e8eef2', 'Biru muda'], ['#f8e9ea', 'Merah muda']];
@@ -386,7 +386,7 @@ function editView(id) {
         <div><label for="tm">Jam berangkat (opsional, untuk countdown)</label><input id="tm" type="time" value="${t.time || ''}"></div>
       </div>
       <h3>Kota</h3>
-      ${t.legs.map((l, i) => `<div class="card stack"><div class="between"><b>${i + 1}. ${esc(l.city)}</b><button class="btn danger" style="min-height:32px;padding:0 10px" data-del="${l.id}">Hapus</button></div>
+      ${t.legs.map((l, i) => `<div class="card stack"><div class="between"><b class="grow">${i + 1}. ${esc(l.city)}</b><button type="button" class="btn ghost" style="min-height:32px;padding:0 12px;margin-right:8px" data-ren="${l.id}" aria-label="Edit nama ${esc(l.city)}">Edit</button><button class="btn danger" style="min-height:32px;padding:0 10px" data-del="${l.id}">Hapus</button></div>
         <div class="two"><div><label>Masuk</label><input type="date" data-from="${l.id}" value="${l.from}"></div><div><label>Keluar</label><input type="date" data-to="${l.id}" value="${l.to}"></div></div></div>`).join('')}
       <div class="card"><label for="cs">Tambah kota</label><input id="cs" placeholder="Ketik nama kota, misalnya Kyoto" autocomplete="off"><div class="results" id="res"></div></div>
       ${isNew ? '' : '<button class="btn danger" id="deltrip">Hapus Trip ini</button>'}
@@ -397,6 +397,8 @@ function editView(id) {
       document.querySelectorAll('[data-to]').forEach(e => { t.legs.find(l => l.id === e.dataset.to).to = e.value; });
     };
     document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { sync(); t.legs = t.legs.filter(l => l.id !== b.dataset.del); draw(); });
+    // Ganti nama saja: titik peta, cuaca, tanggal, dan isi kota tetap.
+    document.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => { sync(); const l = t.legs.find(y => y.id === b.dataset.ren), name = (prompt('Nama kota', l.city) || '').trim(); if (name) { l.city = name.slice(0, 80); draw(); } });
     let q; document.getElementById('cs').oninput = e => { clearTimeout(q); const v = e.target.value.trim(); if (v.length < 2) return; q = setTimeout(async () => {
       try {
         const j = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=6&language=id&name=' + encodeURIComponent(v))).json();
@@ -416,7 +418,10 @@ function editView(id) {
       const bad = t.legs.find(l => !l.from || !l.to || l.to < l.from || l.from < t.start || l.to > t.end);
       if (bad) return alert('Tanggal ' + bad.city + ' harus di dalam rentang Trip dan tanggal keluar setelah tanggal masuk.');
       t.legs.sort((a, b) => a.from.localeCompare(b.from));
-      const i = S.trips.findIndex(x => x.id === t.id); if (i < 0) S.trips.push(t); else S.trips[i] = t;
+      // Kota yang diganti namanya: ikut ganti di data transportasi.
+      const i = S.trips.findIndex(x => x.id === t.id);
+      (S.trips[i]?.legs || []).forEach(o => { const l = t.legs.find(y => y.id === o.id); if (!l || l.city === o.city || t.legs.some(y => y.city === o.city)) return; (t.moves || []).forEach(m => { if (m.from === o.city) m.from = l.city; if (m.to === o.city) m.to = l.city; }); });
+      if (i < 0) S.trips.push(t); else S.trips[i] = t;
       save(); go('#/trip/' + t.id);
     };
     const del = document.getElementById('deltrip');
