@@ -4,6 +4,7 @@
 
 // Kota sebuah momen: dari catatannya; diary (atau catatan tanpa kota) ikut kota pada tanggal itu.
 function cityOf(t, m) {
+  if (m.note) return '';
   if (m.kind !== 'diary' && m.where) return m.where;
   const l = t.legs.find(x => m.date >= x.from && m.date < x.to) || (m.date === t.end ? t.legs.at(-1) : null);
   return l?.city || '';
@@ -30,7 +31,7 @@ function exportDom(t, only) {
   // Semua mengalir seperti di app; halaman baru hanya kalau halaman sebelumnya sudah penuh.
   let last = '', html = `<div data-block="flow"><h1>${esc(only || t.name)}</h1><p class="muted small">${only ? esc(t.name) + ' · ' : ''}${range(t.start, t.end)} · ${list.length} momen</p>${face ? `<div class="pol cover"><img data-x="${esc(face)}" alt=""><span class="cap">${esc(only || t.name)}</span></div>` : ''}</div>`;
   list.forEach(({ m, i }) => {
-    const head = m.date !== last ? dayHead(t, m) : ''; last = m.date;
+    const head = dayOf(m) !== last ? dayHead(t, m) : ''; last = dayOf(m);
     const tags = m.tags.length ? `<p class="dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : '';
     html += `<div data-block="flow">${head}<article class="moment${marks[i].sub ? ' sub' : ''}"><span class="lbl">${marks[i].label}.</span><div class="mbody"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="xtext">${esc(m.text)}</p>` : ''}${tags}<p class="small muted">${[hourOf(m), m.where].filter(Boolean).map(esc).join(' · ')}</p></div>${pics(m.photos)}</div></article></div>`;
   });

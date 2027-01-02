@@ -23,7 +23,7 @@ const FONTS = [
   ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
   ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
 ];
-const VERSION = 26; // samakan dengan sw.js
+const VERSION = 27; // samakan dengan sw.js
 const DEFAULT_UI = { head: 100, body: 100, font: 'bulat', paper: '#f6efdd', ink: '#9a4a2f', style: 'jurnal', title: 'tangan' };
 const uiOf = () => ({ ...DEFAULT_UI, ...(S.ui || {}) });
 const PAPERS = [['#f6efdd', 'Krem'], ['#111010', 'Hitam'], ['#ffffff', 'Putih'], ['#e8eef2', 'Biru muda'], ['#f8e9ea', 'Merah muda']];
@@ -238,6 +238,8 @@ async function home() {
     ${upcoming().length ? '' : `<h3 class="g1">Belum ada rencana Trip</h3><p class="muted small g1">${finished().length ? 'Trip lama tetap bisa dibuka di bawah.' : 'Tambahkan Trip pertama dan mulai hitung mundur.'}</p>`}
     <a class="g2 newtrip" href="#/edit/new"><span class="no">+</span><span><b class="tn">Trip baru</b></span></a>
     ${group('Sudah selesai', finished())}
+    <h3 class="g1">My Notes</h3>
+    <a class="g2" href="#/notes"><span class="no">✎</span><span><b class="tn">${notesOf().length ? notesOf().length + ' note' : 'Tulis note pertama'}</b></span></a>
     <button class="quote" id="q">${SPARK}<div><b>${esc(qs[qi])}</b><span>${qi + 1}/${qs.length}</span></div></button>
     <a class="btn ghost" href="#/rekap">Rekap &amp; cadangan data</a>
   </div>`);
@@ -480,7 +482,7 @@ function recapList() {
 }
 async function exportData() {
     const photos = {};
-    for (const i of new Set(S.trips.flatMap(t => [...allLogs(t).flatMap(x => x.photos || []), ...(t.coverOwn ? [t.cover] : [])]))) { const d = await getPhoto(i).catch(() => null); if (d) photos[i] = d; }
+    for (const i of new Set([...notesOf().flatMap(x => x.photos || []), ...S.trips.flatMap(t => [...allLogs(t).flatMap(x => x.photos || []), ...(t.coverOwn ? [t.cover] : [])])])) { const d = await getPhoto(i).catch(() => null); if (d) photos[i] = d; }
     const name = 'trip-cadangan-' + iso(today0()) + '.json', file = new File([JSON.stringify({ ...S, photos }, null, 1)], name, { type: 'application/json' });
     // Unduhan sering tidak jalan dari ikon Home Screen iPhone, jadi pakai menu Bagikan.
     if (navigator.standalone && navigator.canShare?.({ files: [file] })) return void navigator.share({ files: [file] }).catch(() => {});
@@ -1070,12 +1072,16 @@ function photoPicker(d, old = [], boxSel, fileSel) {
 // ---------- Diary ----------
 const diaryOf = t => t.diary || (t.diary = []);
 const allLogs = t => [...(t.logs || []), ...(t.diary || [])]; // semua yang punya foto
+// Note = tulisan tanpa lokasi. Di dalam Trip ditaruh paling bawah timeline; tanpa Trip masuk My Notes (S.notes).
+const notesOf = () => S.notes || (S.notes = []);
+const isNote = e => !e.place && e.lat == null;
 const tagsIn = s => [...new Set((s.match(/[\p{L}\p{N}_]+/gu) || []).map(x => x.toLowerCase()))];
+const dropEntry = (t, e) => { if (t) t.diary = diaryOf(t).filter(x => x !== e); else S.notes = notesOf().filter(x => x !== e); };
 function diarySheet(t, entry, redraw) {
   const nowTime = new Date().toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
   const e = entry || { id: uid(), made: Date.now(), date: iso(today0()), time: nowTime, zone: zoneNow(), title: '', text: '', tags: [], photos: [] };
   let lat = e.lat ?? null, lon = e.lon ?? null, dirty = false;
-  const trips = entry ? [t] : [...upcoming(), ...finished()];
+  const trips = [...upcoming(), ...finished()];
   const d = document.createElement('dialog'); d.className = 'editor';
   d.innerHTML = `<form>
     <header><button type="button" class="eclose" aria-label="Batal">×</button><b>${entry ? 'Ubah tulisan' : 'Tulisan baru'}</b><button class="esave">Simpan</button></header>
@@ -1089,7 +1095,8 @@ function diarySheet(t, entry, redraw) {
         <div class="pills"><button type="button" id="dpaste">⧉ Tempel dari Amap</button><button type="button" id="dpick">⌖ Pilih di peta</button></div>
         <p class="small muted" id="dlink" role="status"></p><p class="small muted" id="dpin" role="status"></p>
         <div class="erow"><i>#</i><input id="dh" autocomplete="off" autocapitalize="none" placeholder="kuliner anak belanja" aria-label="Hashtag" value="${esc(e.tags.map(g => '#' + g).join(' '))}"></div>
-        ${trips.length > 1 ? `<div class="erow"><i>▤</i><select id="dt" aria-label="Trip">${trips.map(x => `<option value="${esc(x.id)}"${x === t ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+        <div class="erow"><i>▤</i><select id="dt" aria-label="Trip">${trips.map(x => `<option value="${esc(x.id)}"${x.id === t?.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value=""${t ? '' : ' selected'}>Tanpa Trip (My Notes)</option></select></div>
+        <p class="small muted" id="dnote"></p>
       </div>
       ${entry ? '<button type="button" class="btn danger" data-rm>Hapus tulisan</button>' : ''}
     </div></form>`;
@@ -1097,15 +1104,16 @@ function diarySheet(t, entry, redraw) {
   const $s = s => d.querySelector(s), v = i => $s('#' + i).value.trim(), text = $s('#di');
   const pics = photoPicker(d, e.photos, '#dph', '#dfile');
   const fit = () => { text.style.height = 'auto'; text.style.height = text.scrollHeight + 4 + 'px'; };
-  const pinText = () => { $s('#dpin').innerHTML = lat == null ? '' : 'Titik peta tersimpan. <button type="button" class="link" id="dunpin">Hapus titik</button>'; const u = $s('#dunpin'); if (u) u.onclick = () => { lat = lon = null; dirty = true; pinText(); }; };
-  d.querySelector('form').addEventListener('input', () => { dirty = true; });
+  const noteText = () => { $s('#dnote').textContent = v('dpl') || lat != null ? '' : 'Tanpa lokasi: disimpan sebagai Note, tanggal tidak ditampilkan.'; };
+  const pinText = () => { noteText(); $s('#dpin').innerHTML = lat == null ? '' : 'Titik peta tersimpan. <button type="button" class="link" id="dunpin">Hapus titik</button>'; const u = $s('#dunpin'); if (u) u.onclick = () => { lat = lon = null; dirty = true; pinText(); }; };
+  d.querySelector('form').addEventListener('input', () => { dirty = true; noteText(); });
   $s('#dfile').addEventListener('change', () => { dirty = true; });
   $s('#dph').addEventListener('click', ev => { if (ev.target.closest('[data-del]')) dirty = true; }, true);
   text.addEventListener('input', fit);
   const share = shareField(d, { button: '#dpaste', input: '#dpl', status: '#dlink', link: e.link, change: () => { dirty = true; } });
   $s('#dpick').onclick = () => {
-    const to = $s('#dt') ? trips.find(x => x.id === v('dt')) : t, day = v('dd') || e.date;
-    const leg = to.legs.find(l => day >= l.from && day < l.to) || legToday(to) || to.legs[0];
+    const to = trips.find(x => x.id === v('dt')) || currentTrip(), day = v('dd') || e.date;
+    const leg = to && (to.legs.find(l => day >= l.from && day < l.to) || legToday(to) || to.legs[0]);
     if (lat == null && !leg) return alert('Tambahkan kota di Trip dulu.');
     pickPoint(lat != null ? { lat, lon } : { lat: leg.lat, lon: leg.lon, zoom: 13 }, (a, b) => { lat = a; lon = b; dirty = true; pinText(); });
   };
@@ -1113,7 +1121,7 @@ function diarySheet(t, entry, redraw) {
     const b = ev.currentTarget; b.disabled = true; b.textContent = 'Mencari…';
     try {
       const g = await locate(() => {}); lat = g.lat; lon = g.lon; dirty = true; pinText();
-      if (!v('dpl')) { const near = await nearby(lat, lon).catch(() => []); if (!v('dpl') && near[0]) $s('#dpl').value = near[0].name; }
+      if (!v('dpl')) { const near = await nearby(lat, lon).catch(() => []); if (!v('dpl') && near[0]) $s('#dpl').value = near[0].name; noteText(); }
     } catch { $s('#dpin').textContent = 'Posisi belum didapat. Cek izin lokasi, atau tulis nama tempatnya.'; }
     b.disabled = false; b.textContent = 'Posisi saya';
   };
@@ -1124,12 +1132,14 @@ function diarySheet(t, entry, redraw) {
     ev.preventDefault();
     if (pics.busy()) return alert('Foto masih diproses. Tunggu sebentar.');
     if (!v('dj') && !v('di') && !v('dpl') && !$s('#dph').children.length) return $s('#dj').focus();
-    const to = $s('#dt') ? trips.find(x => x.id === v('dt')) : t;
+    const to = trips.find(x => x.id === v('dt'));
     Object.assign(e, { title: v('dj') || (v('di') ? '' : v('dpl')), date: v('dd') || e.date, time: v('dtm'), zone: e.zone || zoneNow(), place: v('dpl'), link: share(), lat, lon, text: v('di'), tags: [...new Set([...tagsIn(v('dh')), ...hashIn(v('di'))])], photos: pics.commit(redraw) });
-    if (!entry) diaryOf(to).push(e);
+    // Tulisan bisa dipindah antar Trip atau ke My Notes.
+    const dest = to ? diaryOf(to) : notesOf();
+    if (!dest.includes(e)) { if (entry) dropEntry(t, e); dest.push(e); }
     save(); d.close(); redraw();
   };
-  if (entry) $s('[data-rm]').onclick = () => { if (!confirm('Hapus tulisan ' + (e.title || 'ini') + '?')) return; t.diary = t.diary.filter(x => x !== e); dropPhotos([e]); save(); d.close(); redraw(); };
+  if (entry) $s('[data-rm]').onclick = () => { if (!confirm('Hapus tulisan ' + (e.title || 'ini') + '?')) return; dropEntry(t, e); dropPhotos([e]); save(); d.close(); redraw(); };
   d.showModal(); pinText(); fit();
   // Seperti Journi: tulisan baru mulai dari memilih foto. Kalau dibatalkan, langsung menulis.
   if (!entry) $s('#dfile').click();
@@ -1197,7 +1207,7 @@ function readSheet({ title, meta, text, tags = [], photos = [], point, link, onE
   d.addEventListener('close', () => m.remove());
 }
 const readLog = (t, x, redraw) => { const l = t.legs.find(y => y.id === x.leg); readSheet({ title: x.name, meta: stamp(x.at, x.zone) + ' · ' + (l ? l.city : 'Tanpa kota'), text: x.desc, photos: x.photos, link: x.link, point: x.lat == null ? null : { lat: x.lat, lon: x.lon }, onEdit: () => logSheet(t, x, false, redraw) }); };
-const readDiary = (t, e, redraw) => readSheet({ title: e.title || 'Tanpa judul', meta: fmt(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (e.time ? ', ' + hm(e.time) : '') + ' · ' + (e.place || t.name), link: e.link, point: e.lat == null ? null : { lat: e.lat, lon: e.lon }, text: e.text, tags: e.tags, photos: e.photos, onEdit: () => diarySheet(t, e, redraw) });
+const readDiary = (t, e, redraw) => readSheet({ title: e.title || 'Tanpa judul', meta: isNote(e) ? (t ? 'Notes · ' + t.name : 'My Notes') : fmt(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (e.time ? ', ' + hm(e.time) : '') + ' · ' + (e.place || t?.name || 'My Notes'), link: e.link, point: e.lat == null ? null : { lat: e.lat, lon: e.lon }, text: e.text, tags: e.tags, photos: e.photos, onEdit: () => diarySheet(t, e, redraw) });
 
 // ---------- Momen: catatan tempat, diary, dan tempat yang dicentang ----------
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
@@ -1209,9 +1219,9 @@ function momentsOf(t) {
   const city = id => t.legs.find(l => l.id === id)?.city || '', logs = t.logs || [], linked = new Set(logs.map(x => x.place));
   return [
     ...logs.map(x => ({ kind: 'log', id: x.id, x, date: dayKey(x.at, x.zone), at: x.at, zone: x.zone, title: x.name, text: x.desc || '', tags: hashIn(x.desc || ''), photos: x.photos || [], where: city(x.leg), lat: x.lat, lon: x.lon })),
-    ...(t.diary || []).map(e => ({ kind: 'diary', id: e.id, x: e, date: e.date, at: e.time ? zoned(e.date, e.time, e.zone) : e.made, timed: !!e.time, zone: e.zone, title: e.title || 'Tanpa judul', text: e.text, tags: e.tags, photos: e.photos || [], where: e.place || 'Diary', lat: e.lat ?? null, lon: e.lon ?? null })),
+    ...(t.diary || []).map(e => ({ kind: 'diary', id: e.id, x: e, date: e.date, at: e.time ? zoned(e.date, e.time, e.zone) : e.made, timed: !!e.time && !isNote(e), zone: e.zone, title: e.title || 'Tanpa judul', text: e.text, tags: e.tags, photos: e.photos || [], note: isNote(e), where: isNote(e) ? '' : e.place || 'Diary', lat: e.lat ?? null, lon: e.lon ?? null })),
     ...t.legs.flatMap(l => l.places.filter(p => p.done && !linked.has(p.id)).map(p => ({ kind: 'place', id: p.id, date: p.doneAt ? dayKey(p.doneAt, p.zone || zoneNow()) : l.from, at: p.doneAt || 0, zone: p.zone, title: p.name, text: '', tags: [], photos: [], where: l.city, lat: p.lat ?? l.lat, lon: p.lon ?? l.lon }))),
-  ].sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
+  ].sort((a, b) => !!a.note - !!b.note || (a.note ? a.x.made - b.x.made : a.date.localeCompare(b.date) || a.at - b.at));
 }
 const openMoment = (t, m, redraw) => m.kind === 'log' ? readLog(t, m.x, redraw) : m.kind === 'diary' ? readDiary(t, m.x, redraw) : placeSheet(t, m.id, redraw);
 const hourOf = m => m.at && (m.kind !== 'diary' || m.timed) ? new Date(m.at).toLocaleTimeString('id-ID', { timeZone: m.zone, hour: '2-digit', minute: '2-digit' }) : '';
@@ -1258,7 +1268,7 @@ function menu(title, items) {
 // Satu daftar untuk tombol + dan tombol titik tiga: semua menu ada di sini.
 function allMenu(t) {
   const trip = t ? [['✎ Tulis diary', () => diarySheet(t, null, redrawPage)], ['Catat tanpa GPS', () => catatManual(t, redrawPage)], ['Cari', () => go('#/cari/' + t.id)], ['Rekap Trip', () => go('#/rekap/' + t.id)], ['Rencana & jadwal', () => go('#/rencana/' + t.id)], ['Checklist barang', () => go('#/checklist/' + t.id)], ['Ganti sampul', () => coverSheet(t)], ['Edit Trip', () => go('#/edit/' + t.id)], ['Export Trip', () => exportSheet(t)]] : [];
-  menu(t ? t.name : 'Menu', [...trip, ['Cuaca', () => go('#/cuaca')], ['Semua Trip', () => go('#/')], ['Trip baru', () => go('#/edit/new')], ['Rekap semua & pulihkan', () => go('#/rekap')], ['Simpan cadangan', exportData], ['Pengaturan', () => go('#/tampilan')]]);
+  menu(t ? t.name : 'Menu', [...trip, ['My Notes', () => go('#/notes')], ['Cuaca', () => go('#/cuaca')], ['Semua Trip', () => go('#/')], ['Trip baru', () => go('#/edit/new')], ['Rekap semua & pulihkan', () => go('#/rekap')], ['Simpan cadangan', exportData], ['Pengaturan', () => go('#/tampilan')]]);
 }
 const tripMenu = allMenu;
 function redrawPage() { const y = window.scrollY; route(); window.scrollTo(0, y); }
@@ -1271,17 +1281,18 @@ function mosaic(m) {
   if (p.length === 1) return `<div class="mos">${cell(p[0], ' wide')}</div>`;
   return `<div class="mos">${cell(p[0], p.length > 2 ? ' wide' : '')}${cell(p[1], '')}${p.length > 2 ? cell(p[2], '', more) : ''}</div>`;
 }
+const dayOf = m => m.note ? 'notes' : m.date;
 // Nomor 1, 2, 3 mulai lagi tiap tanggal. Momen yang digeser (t.sub) jadi A, B, C di bawah nomor di atasnya.
 function outline(t, ms) {
   let last = '', no = 0, abc = 0;
   return ms.map(m => {
-    if (m.date !== last) { last = m.date; no = 0; }
+    if (dayOf(m) !== last) { last = dayOf(m); no = 0; }
     const sub = !!t.sub?.[m.id] && no > 0, first = !sub && no === 0;
     if (sub) abc++; else { no++; abc = 0; }
     return { sub, first, label: sub ? String.fromCharCode(65 + (abc - 1) % 26) : no };
   });
 }
-const dayHead = (t, m) => `<div class="dayhead"><h2>${fmt(m.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2><p class="small muted">${m.date < t.start ? 'Sebelum berangkat' : 'Hari ' + (daysBetween(t.start, m.date) + 1) + (m.where && m.kind !== 'diary' ? ' di ' + esc(m.where) : '')}</p></div>`;
+const dayHead = (t, m) => m.note ? '<div class="dayhead"><h2>Notes</h2></div>' : `<div class="dayhead"><h2>${fmt(m.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2><p class="small muted">${m.date < t.start ? 'Sebelum berangkat' : 'Hari ' + (daysBetween(t.start, m.date) + 1) + (m.where && m.kind !== 'diary' ? ' di ' + esc(m.where) : '')}</p></div>`;
 function tripView(id) {
   tabs('sampul');
   const t = S.trips.find(x => x.id === id); if (!t) return go('#/');
@@ -1289,7 +1300,7 @@ function tripView(id) {
   const marks = outline(t, ms);
   let last = '';
   const moment = (m, i) => {
-    const day = m.date !== last ? (last = m.date, dayHead(t, m)) : '', { sub, first, label } = marks[i];
+    const day = dayOf(m) !== last ? (last = dayOf(m), dayHead(t, m)) : '', { sub, first, label } = marks[i];
     const move = first ? '' : `<button type="button" class="indent" data-sub="${esc(m.id)}" aria-label="${sub ? 'Kembalikan jadi nomor' : 'Geser jadi A, B, C'}">${sub ? '←' : '→'}</button>`;
     return `${day}<article class="moment${sub ? ' sub' : ''}" data-m="${i}" tabindex="0" role="button"><span class="lbl">${label}.</span><div class="mbody"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="clamp">${esc(m.text)}</p>` : ''}${m.tags.length ? `<p class="dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}<p class="small muted">${[hourOf(m), m.where].filter(Boolean).map(esc).join(' · ')}</p></div>${mosaic(m)}</div>${move}</article>`;
   };
@@ -1379,12 +1390,29 @@ function mapView(id) {
   if (ms.length) show(at); else card.textContent = 'Belum ada momen yang punya titik lokasi.';
 }
 
+// ---------- My Notes: tulisan tanpa lokasi dan tanpa Trip ----------
+function notesView() {
+  tabs('notes');
+  const ms = momentsOf({ legs: [], diary: notesOf() }).reverse();
+  set(`
+  <a class="iconbtn" href="#/" aria-label="Kembali">${BACK}</a>
+  <h1 style="margin-top:12px">My Notes</h1>
+  <div class="pills"><button type="button" class="main" id="nn">✎ Note baru</button></div>
+  <section class="timeline">${ms.map((m, i) => `<article class="moment" data-m="${i}" tabindex="0" role="button"><span class="lbl">${i + 1}.</span><div class="mbody"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="clamp">${esc(m.text)}</p>` : ''}${m.tags.length ? `<p class="dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}${m.where ? `<p class="small muted">${esc(m.where)}</p>` : ''}</div>${mosaic(m)}</div></article>`).join('') || '<div class="dayhead"><p class="muted small">Belum ada note.</p></div>'}</section>`);
+  lazyPhotos($app);
+  document.getElementById('nn').onclick = () => diarySheet(null, null, redrawPage);
+  $app.querySelectorAll('[data-m]').forEach(el => {
+    el.onclick = () => readDiary(null, ms[+el.dataset.m].x, redrawPage);
+    el.onkeydown = e => { if (e.key === 'Enter') el.click(); };
+  });
+}
+
 // ---------- Cari ----------
 let findQ = '', findAll = false;
 function findView(id) {
   tabs('cari');
   const t = S.trips.find(x => x.id === id); if (!t) return go('#/');
-  const rows = (findAll ? S.trips : [t]).flatMap(tr => momentsOf(tr).map(m => ({ t: tr, m }))).reverse();
+  const rows = (findAll ? [...S.trips, { name: 'My Notes', legs: [], diary: notesOf() }] : [t]).flatMap(tr => momentsOf(tr).map(m => ({ t: tr, m }))).reverse();
   const tags = [...new Set(rows.flatMap(r => r.m.tags))].sort();
   set(`
   <div class="tophead show"><a class="sq" href="#/trip/${t.id}" aria-label="Kembali">${BACK}</a><b>Cari</b><span style="width:40px"></span></div>
@@ -1398,9 +1426,9 @@ function findView(id) {
   const list = () => {
     const words = findQ.toLowerCase().split(/\s+/).filter(Boolean);
     const got = rows.filter(({ t, m }) => words.every(w => w[0] === '#' ? m.tags.some(g => g.startsWith(w.slice(1))) : [m.title, m.text, m.where, t.name, ...m.tags].join(' ').toLowerCase().includes(w)));
-    box.innerHTML = got.map(({ t, m }, i) => `<button type="button" class="res" data-r="${i}">${m.photos.length ? `<img data-lazy="${esc(m.photos[0])}" alt="">` : ''}<span><span class="small muted">${fmt(m.date)} · ${esc(m.where || 'Tempat')}${findAll ? ' · ' + esc(t.name) : ''}</span><b>${esc(m.title)}</b>${m.text ? `<span class="small clamp">${esc(m.text)}</span>` : ''}${m.tags.length ? `<span class="small dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</span>` : ''}</span></button>`).join('') || `<p class="note">${rows.length ? 'Tidak ada yang cocok.' : 'Belum ada momen.'}</p>`;
+    box.innerHTML = got.map(({ t, m }, i) => `<button type="button" class="res" data-r="${i}">${m.photos.length ? `<img data-lazy="${esc(m.photos[0])}" alt="">` : ''}<span><span class="small muted">${m.note ? 'Note' : fmt(m.date) + ' · ' + esc(m.where || 'Tempat')}${findAll || !t.id ? ' · ' + esc(t.name) : ''}</span><b>${esc(m.title)}</b>${m.text ? `<span class="small clamp">${esc(m.text)}</span>` : ''}${m.tags.length ? `<span class="small dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</span>` : ''}</span></button>`).join('') || `<p class="note">${rows.length ? 'Tidak ada yang cocok.' : 'Belum ada momen.'}</p>`;
     lazyPhotos(box);
-    box.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const r = got[+b.dataset.r]; openMoment(r.t, r.m, redrawPage); });
+    box.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const r = got[+b.dataset.r]; openMoment(r.t.id ? r.t : null, r.m, redrawPage); });
   };
   document.getElementById('dq').oninput = e => { findQ = e.target.value; list(); };
   $app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { findQ = findQ === '#' + b.dataset.g ? '' : '#' + b.dataset.g; redrawPage(); });
@@ -1419,6 +1447,7 @@ function route() {
   if (a === 'rencana' && b) return planView(b);
   if (a === 'edit' && b) return editView(b);
   if (a === 'tampilan') return looksView();
+  if (a === 'notes') return notesView();
   if (a === 'checklist') return packView(b);
   if (a === 'cuaca') return weatherView();
   if (a === 'rekap' && b) return recap(b);
