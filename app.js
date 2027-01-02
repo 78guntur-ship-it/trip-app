@@ -23,7 +23,7 @@ const FONTS = [
   ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
   ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
 ];
-const VERSION = 27; // samakan dengan sw.js
+const VERSION = 28; // samakan dengan sw.js
 const DEFAULT_UI = { head: 100, body: 100, font: 'bulat', paper: '#f6efdd', ink: '#9a4a2f', style: 'jurnal', title: 'tangan' };
 const uiOf = () => ({ ...DEFAULT_UI, ...(S.ui || {}) });
 const PAPERS = [['#f6efdd', 'Krem'], ['#111010', 'Hitam'], ['#ffffff', 'Putih'], ['#e8eef2', 'Biru muda'], ['#f8e9ea', 'Merah muda']];
@@ -941,7 +941,7 @@ function logSheet(t, x, isNew, redraw, why = '') {
     <div class="two"><div><label for="lgd">Tanggal</label><input id="lgd" type="date" value="${wall[0]}"></div><div><label for="lgt">Jam</label><input id="lgt" type="time" value="${wall[1]}"></div></div>
     <div><label for="lgl">Kota</label><select id="lgl">${t.legs.map(l => `<option value="${l.id}"${l.id === x.leg ? ' selected' : ''}>${esc(legName(t, l))}</option>`).join('')}<option value=""${t.legs.some(l => l.id === x.leg) ? '' : ' selected'}>Tanpa kota</option></select></div>
     <div id="lgpbox"><label for="lgp">Masukkan ke daftar tempat</label><select id="lgp"></select></div>
-    ${isNew ? '' : '<button type="button" class="btn danger" data-rm>Hapus catatan</button>'}`, box => {
+    ${isNew ? '' : '<button type="button" class="btn ghost" data-note>Pindahkan ke Notes</button><button type="button" class="btn danger" data-rm>Hapus catatan</button>'}`, box => {
     const v = i => box.querySelector('#' + i).value.trim(), name = v('lgn'); if (!name) { box.querySelector('#lgn').focus(); return false; }
     if (!v('lgd') || !v('lgt')) return false;
     const same = v('lgd') === wall[0] && v('lgt') === wall[1], leg = t.legs.find(l => l.id === v('lgl')), want = leg ? v('lgp') : '';
@@ -965,6 +965,14 @@ function logSheet(t, x, isNew, redraw, why = '') {
   const places = () => { const l = t.legs.find(y => y.id === $s('#lgl').value); $s('#lgpbox').hidden = !l; $s('#lgp').innerHTML = `<option value="">+ Tempat baru dengan nama di atas</option>` + (l ? l.places.map(q => `<option value="${q.id}"${q.id === x.place ? ' selected' : ''}>${esc(q.name)}${q.done ? ' ✓' : ''}</option>`).join('') : ''); };
   places(); $s('#lgl').onchange = places;
   $s('#lgp').onchange = e => { const q = t.legs.flatMap(l => l.places).find(y => y.id === e.target.value); if (q) { nameIn.value = q.name; typed = true; } };
+  if (!isNew) $s('[data-note]').onclick = () => {
+    if (pics.busy()) return alert('Foto masih diproses. Tunggu sebentar.');
+    if (!confirm('Pindahkan ke Notes? Titik peta dan tanggalnya tidak ditampilkan lagi.')) return;
+    const desc = $s('#lgk').value.trim();
+    const e = { id: uid(), made: x.at, date: dayKey(x.at, x.zone), time: '', zone: x.zone, title: nameIn.value.trim() || x.name, text: desc, tags: hashIn(desc), photos: pics.commit(redraw), place: '', lat: null, lon: null, link: x.link };
+    detach(t, old, ''); t.logs = t.logs.filter(y => y !== x); diaryOf(t).push(e); save(); d.close(); redraw();
+    diarySheet(t, e, redraw); // langsung bisa diberi hashtag
+  };
   if (!isNew) $s('[data-rm]').onclick = () => { if (confirm('Hapus catatan ' + x.name + '?')) { detach(t, x, ''); t.logs = t.logs.filter(y => y !== x); dropPhotos([old]); save(); d.close(); redraw(); } };
   const accText = () => { $s('#lgacc').textContent = picked ? 'Pin sudah digeser. Geser peta lagi kalau belum tepat.' : (acc == null ? '' : 'Akurasi GPS ±' + acc + ' m. ') + 'Geser peta sampai pin tepat di tempatnya.'; };
   const startMap = () => {
@@ -1098,6 +1106,7 @@ function diarySheet(t, entry, redraw) {
         <div class="erow"><i>▤</i><select id="dt" aria-label="Trip">${trips.map(x => `<option value="${esc(x.id)}"${x.id === t?.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value=""${t ? '' : ' selected'}>Tanpa Trip (My Notes)</option></select></div>
         <p class="small muted" id="dnote"></p>
       </div>
+      ${entry && !isNote(entry) ? '<button type="button" class="btn ghost" data-note>Pindahkan ke Notes</button>' : ''}
       ${entry ? '<button type="button" class="btn danger" data-rm>Hapus tulisan</button>' : ''}
     </div></form>`;
   document.body.appendChild(d); d.onclose = () => d.remove();
@@ -1138,6 +1147,12 @@ function diarySheet(t, entry, redraw) {
     const dest = to ? diaryOf(to) : notesOf();
     if (!dest.includes(e)) { if (entry) dropEntry(t, e); dest.push(e); }
     save(); d.close(); redraw();
+  };
+  const toNote = $s('[data-note]');
+  if (toNote) toNote.onclick = () => {
+    if (!confirm('Pindahkan ke Notes? Lokasi dan tanggalnya tidak ditampilkan lagi.')) return;
+    $s('#dpl').value = ''; lat = lon = null; dirty = true; pinText(); toNote.remove(); $s('#dh').focus();
+    $s('#dnote').textContent = 'Akan masuk Notes. Tambahkan hashtag bila perlu, lalu ketuk Simpan.';
   };
   if (entry) $s('[data-rm]').onclick = () => { if (!confirm('Hapus tulisan ' + (e.title || 'ini') + '?')) return; dropEntry(t, e); dropPhotos([e]); save(); d.close(); redraw(); };
   d.showModal(); pinText(); fit();
@@ -1391,20 +1406,42 @@ function mapView(id) {
 }
 
 // ---------- My Notes: tulisan tanpa lokasi dan tanpa Trip ----------
+let noteQ = '', noteAll = false, noteSort = 'new';
 function notesView() {
   tabs('notes');
-  const ms = momentsOf({ legs: [], diary: notesOf() }).reverse();
+  const own = momentsOf({ legs: [], diary: notesOf() }).map(m => ({ m, t: null }));
+  const rows = [...own, ...(noteAll ? S.trips.flatMap(t => momentsOf(t).filter(m => m.note).map(m => ({ m, t }))) : [])];
+  const tags = [...new Set(rows.flatMap(r => r.m.tags))].sort();
   set(`
   <a class="iconbtn" href="#/" aria-label="Kembali">${BACK}</a>
   <h1 style="margin-top:12px">My Notes</h1>
   <div class="pills"><button type="button" class="main" id="nn">✎ Note baru</button></div>
-  <section class="timeline">${ms.map((m, i) => `<article class="moment" data-m="${i}" tabindex="0" role="button"><span class="lbl">${i + 1}.</span><div class="mbody"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="clamp">${esc(m.text)}</p>` : ''}${m.tags.length ? `<p class="dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}${m.where ? `<p class="small muted">${esc(m.where)}</p>` : ''}</div>${mosaic(m)}</div></article>`).join('') || '<div class="dayhead"><p class="muted small">Belum ada note.</p></div>'}</section>`);
-  lazyPhotos($app);
+  <div class="stack findbox">
+    <input id="nq" type="search" placeholder="Cari isi atau #hashtag" aria-label="Cari note" value="${esc(noteQ)}">
+    <div class="chips">${tags.map(g => `<button type="button" data-g="${esc(g)}" aria-pressed="${noteQ === '#' + g}">#${esc(g)}</button>`).join('')}</div>
+    <div class="chips"><button type="button" data-all="0" aria-pressed="${!noteAll}">Tanpa Trip</button><button type="button" data-all="1" aria-pressed="${noteAll}">Semua note</button></div>
+    <select id="ns" aria-label="Urutkan"><option value="new">Terbaru dulu</option><option value="old">Terlama dulu</option><option value="az">Judul A–Z</option><option value="tag">Hashtag A–Z</option></select>
+  </div>
+  <section class="timeline" id="nlist"></section>`);
+  const box = document.getElementById('nlist');
+  const list = () => {
+    const words = noteQ.toLowerCase().split(/\s+/).filter(Boolean), key = r => r.m.tags.slice().sort()[0] || '\uffff';
+    const got = rows.filter(({ m, t }) => words.every(w => w[0] === '#' ? m.tags.some(g => g.startsWith(w.slice(1))) : [m.title, m.text, t?.name || '', ...m.tags].join(' ').toLowerCase().includes(w)))
+      .sort((a, b) => noteSort === 'az' ? a.m.title.localeCompare(b.m.title) : noteSort === 'tag' ? key(a).localeCompare(key(b)) : (noteSort === 'old' ? 1 : -1) * (a.m.x.made - b.m.x.made));
+    box.innerHTML = got.map(({ m, t }, i) => `<article class="moment" data-m="${i}" tabindex="0" role="button"><span class="lbl">${i + 1}.</span><div class="mbody"><div class="mtext"><h3>${esc(m.title)}</h3>${m.text ? `<p class="clamp">${esc(m.text)}</p>` : ''}${m.tags.length ? `<p class="dtags">${m.tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}<p class="small muted">${[t?.name, m.where].filter(Boolean).map(esc).join(' · ')}</p></div>${mosaic(m)}</div></article>`).join('') || `<div class="dayhead"><p class="muted small">${rows.length ? 'Tidak ada yang cocok.' : 'Belum ada note.'}</p></div>`;
+    lazyPhotos(box);
+    box.querySelectorAll('[data-m]').forEach(el => {
+      el.onclick = () => { const r = got[+el.dataset.m]; readDiary(r.t, r.m.x, redrawPage); };
+      el.onkeydown = e => { if (e.key === 'Enter') el.click(); };
+    });
+  };
   document.getElementById('nn').onclick = () => diarySheet(null, null, redrawPage);
-  $app.querySelectorAll('[data-m]').forEach(el => {
-    el.onclick = () => readDiary(null, ms[+el.dataset.m].x, redrawPage);
-    el.onkeydown = e => { if (e.key === 'Enter') el.click(); };
-  });
+  document.getElementById('nq').oninput = e => { noteQ = e.target.value; list(); };
+  document.getElementById('ns').value = noteSort;
+  document.getElementById('ns').onchange = e => { noteSort = e.target.value; list(); };
+  $app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { noteQ = noteQ === '#' + b.dataset.g ? '' : '#' + b.dataset.g; redrawPage(); });
+  $app.querySelectorAll('[data-all]').forEach(b => b.onclick = () => { noteAll = b.dataset.all === '1'; redrawPage(); });
+  list();
 }
 
 // ---------- Cari ----------
