@@ -23,7 +23,7 @@ const FONTS = [
   ['ketik', 'Mesin ketik', '"American Typewriter", "Courier New", monospace'],
   ['santai', 'Santai', '"Chalkboard SE", "Comic Sans MS", cursive'],
 ];
-const VERSION = 24; // samakan dengan sw.js
+const VERSION = 25; // samakan dengan sw.js
 const DEFAULT_UI = { head: 100, body: 100, font: 'bulat', paper: '#f6efdd', ink: '#9a4a2f', style: 'jurnal', title: 'tangan' };
 const uiOf = () => ({ ...DEFAULT_UI, ...(S.ui || {}) });
 const PAPERS = [['#f6efdd', 'Krem'], ['#111010', 'Hitam'], ['#ffffff', 'Putih'], ['#e8eef2', 'Biru muda'], ['#f8e9ea', 'Merah muda']];
@@ -855,6 +855,52 @@ function mapLinks(lat, lon, name) {
 }
 const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.200-7-11a7 7 0 0 1 14 0c0 4.800-7 11-7 11z"/><circle cx="12" cy="10" r="2.500"/></svg>';
 
+// Teks "Bagikan" dari Amap: baris pertama = nama tempat, plus satu link. Link pendek tidak bisa dibaca titiknya dari app.
+function parseShare(raw) {
+  const s = String(raw || ''), link = (s.match(/https?:\/\/[^\s"'<>]+/) || [''])[0];
+  const name = s.replace(/https?:\/\/[^\s"'<>]+/g, '\n').split(/\r?\n/).map(x => x.trim()).find(Boolean) || '';
+  return { name: name.slice(0, 120), link };
+}
+// Tombol "Tempel dari Amap", tempel langsung di kolom nama, dan keterangan link yang tersimpan.
+function shareField(d, { button, input, status, link, change }) {
+  let cur = link || '';
+  const show = () => { const s = d.querySelector(status); s.innerHTML = cur ? `<a href="${esc(cur)}" target="_blank" rel="noopener">Link Amap tersimpan ↗</a> <button type="button" class="link" data-unlink>Hapus link</button>` : ''; const u = s.querySelector('[data-unlink]'); if (u) u.onclick = () => { cur = ''; show(); change(); }; };
+  const use = raw => {
+    const got = parseShare(raw), el = d.querySelector(input);
+    if (!got.name && !got.link) return false;
+    if (got.name) el.value = got.name;
+    if (got.link) cur = got.link;
+    el.dispatchEvent(new Event('input', { bubbles: true })); show(); change(); return true;
+  };
+  d.querySelector(input).addEventListener('paste', ev => { const raw = ev.clipboardData?.getData('text') || ''; if (/https?:\/\//.test(raw)) { ev.preventDefault(); use(raw); } });
+  d.querySelector(button).onclick = async () => {
+    let raw = '';
+    try { raw = await navigator.clipboard.readText(); } catch {}
+    if (raw.trim()) return void use(raw);
+    const p = document.createElement('dialog'); p.className = 'sheet full';
+    p.innerHTML = `<header><button type="button" class="eclose" data-x aria-label="Batal">×</button><b>Tempel dari Amap</b><button type="button" class="esave" data-ok>Pakai</button></header><div class="ebody stack"><textarea rows="8" aria-label="Teks dari Amap" placeholder="Tekan lama di sini, lalu pilih Tempel"></textarea></div>`;
+    document.body.appendChild(p); p.onclose = () => p.remove();
+    p.querySelector('[data-x]').onclick = () => p.close();
+    p.querySelector('[data-ok]').onclick = () => { use(p.querySelector('textarea').value); p.close(); };
+    p.showModal();
+  };
+  show();
+  return () => cur;
+}
+// Pilih titik di peta: geser peta sampai pin tepat, tanpa perlu berada di sana.
+function pickPoint(start, done) {
+  if (!window.L) return alert('Peta butuh internet.');
+  const d = document.createElement('dialog'); d.className = 'sheet full';
+  d.innerHTML = `<header><button type="button" class="eclose" data-x aria-label="Batal">×</button><b>Pilih di peta</b><button type="button" class="esave" data-ok>Pakai</button></header>
+    <div class="ebody stack"><p class="small muted">Geser dan perbesar peta sampai pin tepat di tempatnya.</p><div class="pinmap pick"><div class="pkmap"></div><span class="pin">${PIN}</span></div></div>`;
+  document.body.appendChild(d); d.showModal();
+  const china = useAmap([start]), m = L.map(d.querySelector('.pkmap'), { zoomControl: true, attributionControl: true }).setView(toMap(china, start.lat, start.lon), start.zoom || 16);
+  baseMap(m, china); setTimeout(() => m._container?.isConnected && m.invalidateSize(), 50);
+  d.onclose = () => { m.remove(); d.remove(); };
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('[data-ok]').onclick = () => { const c = m.getCenter(); const [lat, lon] = fromMap(china, c.lat, c.lng); d.close(); done(lat, lon); };
+}
+
 const newLog = extra => ({ id: uid(), at: Date.now(), zone: zoneNow(), name: '', lat: null, lon: null, acc: null, place: '', ...extra });
 const catatManual = (t, redraw) => logSheet(t, newLog({ leg: (legToday(t) || t.legs[0])?.id || '' }), true, redraw);
 let locating = false;
@@ -878,6 +924,7 @@ function logSheet(t, x, isNew, redraw, why = '') {
     <div class="ephotos"><div class="thumbs edit" id="lgph"></div><label class="eadd"><b>+</b>Foto<input type="file" id="lgfile" accept="image/*" multiple hidden></label></div>
     ${why ? `<p class="small" style="color:#A61E1E;font-weight:600">${esc(why)} Anda tetap bisa menulis nama tempatnya.</p>` : ''}
     <div><label for="lgn">Nama tempat</label><input id="lgn" maxlength="120" autocomplete="off" placeholder="Tulis nama tempat" value="${esc(x.name)}"></div>
+    <button type="button" class="btn ghost" id="lgpaste">⧉ Tempel dari Amap</button><p class="small muted" id="lglink" role="status"></p>
     ${lat == null ? '<button type="button" class="btn ghost" id="lgaddpin">+ Pasang pin di peta</button>' : ''}<div id="lgmapbox"${lat == null ? ' hidden' : ''}><div class="pinmap"><div id="lgmap"></div><span class="pin">${PIN}</span></div><p class="note" id="lgacc"></p>
     <div><label for="lgsrc">Gambar peta di app</label><select id="lgsrc"><option value="auto">Otomatis (Amap di China)</option><option value="amap">Amap</option><option value="osm">OpenStreetMap</option></select></div>
     <label style="margin:0">Buka titik ini di</label>
@@ -894,7 +941,7 @@ function logSheet(t, x, isNew, redraw, why = '') {
     if (pics.busy()) { alert('Foto masih diproses. Tunggu sebentar.'); return false; }
     detach(t, old, want);
     Object.assign(x, { desc: v('lgk'), photos: pics.commit(redraw) });
-    Object.assign(x, { name, lat, lon, acc, at: same ? x.at : zoned(v('lgd'), v('lgt'), x.zone), leg: leg?.id || '', place: '' });
+    Object.assign(x, { link: share(), name, lat, lon, acc, at: same ? x.at : zoned(v('lgd'), v('lgt'), x.zone), leg: leg?.id || '', place: '' });
     if (leg) {
       let q = leg.places.find(y => y.id === want);
       if (!q) { q = { id: uid(), name, made: x.id }; leg.places.push(q); }
@@ -906,6 +953,7 @@ function logSheet(t, x, isNew, redraw, why = '') {
   }, isNew ? 'Catat tempat' : 'Ubah catatan');
   const $s = s => d.querySelector(s), nameIn = $s('#lgn');
   const pics = photoPicker(d, x.photos, '#lgph', '#lgfile');
+  const share = shareField(d, { button: '#lgpaste', input: '#lgn', status: '#lglink', link: x.link, change: () => {} });
   nameIn.oninput = () => { typed = !!nameIn.value.trim(); };
   const places = () => { const l = t.legs.find(y => y.id === $s('#lgl').value); $s('#lgpbox').hidden = !l; $s('#lgp').innerHTML = `<option value="">+ Tempat baru dengan nama di atas</option>` + (l ? l.places.map(q => `<option value="${q.id}"${q.id === x.place ? ' selected' : ''}>${esc(q.name)}${q.done ? ' ✓' : ''}</option>`).join('') : ''); };
   places(); $s('#lgl').onchange = places;
@@ -1033,7 +1081,8 @@ function diarySheet(t, entry, redraw) {
       <div class="erows">
         <div class="erow"><i>▦</i><input id="dd" type="date" value="${e.date}" aria-label="Tanggal"><input id="dtm" type="time" value="${e.time || ''}" aria-label="Jam"></div>
         <div class="erow"><i>⌖</i><input id="dpl" maxlength="120" autocomplete="off" placeholder="Lokasi" aria-label="Lokasi" value="${esc(e.place || '')}"><button type="button" id="dgps">Posisi saya</button></div>
-        <p class="small muted" id="dpin" role="status"></p>
+        <div class="pills"><button type="button" id="dpaste">⧉ Tempel dari Amap</button><button type="button" id="dpick">⌖ Pilih di peta</button></div>
+        <p class="small muted" id="dlink" role="status"></p><p class="small muted" id="dpin" role="status"></p>
         <div class="erow"><i>#</i><input id="dh" autocomplete="off" autocapitalize="none" placeholder="kuliner anak belanja" aria-label="Hashtag" value="${esc(e.tags.map(g => '#' + g).join(' '))}"></div>
         ${trips.length > 1 ? `<div class="erow"><i>▤</i><select id="dt" aria-label="Trip">${trips.map(x => `<option value="${esc(x.id)}"${x === t ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
       </div>
@@ -1048,6 +1097,13 @@ function diarySheet(t, entry, redraw) {
   $s('#dfile').addEventListener('change', () => { dirty = true; });
   $s('#dph').addEventListener('click', ev => { if (ev.target.closest('[data-del]')) dirty = true; }, true);
   text.addEventListener('input', fit);
+  const share = shareField(d, { button: '#dpaste', input: '#dpl', status: '#dlink', link: e.link, change: () => { dirty = true; } });
+  $s('#dpick').onclick = () => {
+    const to = $s('#dt') ? trips.find(x => x.id === v('dt')) : t, day = v('dd') || e.date;
+    const leg = to.legs.find(l => day >= l.from && day < l.to) || legToday(to) || to.legs[0];
+    if (lat == null && !leg) return alert('Tambahkan kota di Trip dulu.');
+    pickPoint(lat != null ? { lat, lon } : { lat: leg.lat, lon: leg.lon, zoom: 13 }, (a, b) => { lat = a; lon = b; dirty = true; pinText(); });
+  };
   $s('#dgps').onclick = async ev => {
     const b = ev.currentTarget; b.disabled = true; b.textContent = 'Mencari…';
     try {
@@ -1062,9 +1118,9 @@ function diarySheet(t, entry, redraw) {
   d.querySelector('form').onsubmit = ev => {
     ev.preventDefault();
     if (pics.busy()) return alert('Foto masih diproses. Tunggu sebentar.');
-    if (!v('dj') && !v('di') && !$s('#dph').children.length) return $s('#dj').focus();
+    if (!v('dj') && !v('di') && !v('dpl') && !$s('#dph').children.length) return $s('#dj').focus();
     const to = $s('#dt') ? trips.find(x => x.id === v('dt')) : t;
-    Object.assign(e, { title: v('dj'), date: v('dd') || e.date, time: v('dtm'), zone: e.zone || zoneNow(), place: v('dpl'), lat, lon, text: v('di'), tags: [...new Set([...tagsIn(v('dh')), ...hashIn(v('di'))])], photos: pics.commit(redraw) });
+    Object.assign(e, { title: v('dj') || (v('di') ? '' : v('dpl')), date: v('dd') || e.date, time: v('dtm'), zone: e.zone || zoneNow(), place: v('dpl'), link: share(), lat, lon, text: v('di'), tags: [...new Set([...tagsIn(v('dh')), ...hashIn(v('di'))])], photos: pics.commit(redraw) });
     if (!entry) diaryOf(to).push(e);
     save(); d.close(); redraw();
   };
@@ -1112,12 +1168,13 @@ document.addEventListener('click', e => {
 }, true);
 
 // ---------- Menu baca ----------
-function readSheet({ title, meta, text, tags = [], photos = [], point, onEdit }) {
+function readSheet({ title, meta, text, tags = [], photos = [], point, link, onEdit }) {
   const d = document.createElement('dialog'); d.className = 'sheet full read';
   d.innerHTML = `<header><button type="button" class="eclose" data-x aria-label="Tutup">×</button><b></b><button type="button" class="esave" data-edit-this>Edit</button></header>
     <div class="ebody stack">${photos.length ? `<div class="thumbs gallery">${photos.map((i, n) => `<img data-photo="${esc(i)}" alt="${n ? 'Foto' : 'Foto sampul'}">`).join('')}</div>` : ''}
     <p class="small muted">${esc(meta)}</p><h2>${esc(title)}</h2>
     ${text ? `<p class="rtext">${esc(text)}</p>` : ''}${tags.length ? `<p class="small dtags">${tags.map(g => '#' + esc(g)).join(' ')}</p>` : ''}
+    ${link ? `<a class="btn ghost" href="${esc(link)}" target="_blank" rel="noopener">Buka link Amap ↗</a>` : ''}
     ${point ? `<div class="mapwrap"><div class="minimap" id="rmap"></div><a class="maplink" href="${mapLinks(point.lat, point.lon, title)[inChina(point.lat, point.lon) ? 2 : 0]}" target="_blank" rel="noopener" aria-label="Buka peta ${esc(title)}"><span>Buka di ${inChina(point.lat, point.lon) ? 'Amap' : 'Apple Maps'} ↗</span></a></div><div class="three">${mapLinks(point.lat, point.lon, title).map((u, i) => `<a class="btn ghost" href="${u}" target="_blank" rel="noopener">${['Apple', 'Google', 'Amap'][i]} ↗</a>`).join('')}</div>` : ''}</div>`;
   document.body.appendChild(d); d.onclose = () => d.remove();
   d.querySelector('[data-x]').onclick = () => d.close();
@@ -1134,8 +1191,8 @@ function readSheet({ title, meta, text, tags = [], photos = [], point, onEdit })
   setTimeout(() => m._container?.isConnected && m.invalidateSize(), 50);
   d.addEventListener('close', () => m.remove());
 }
-const readLog = (t, x, redraw) => { const l = t.legs.find(y => y.id === x.leg); readSheet({ title: x.name, meta: stamp(x.at, x.zone) + ' · ' + (l ? l.city : 'Tanpa kota'), text: x.desc, photos: x.photos, point: x.lat == null ? null : { lat: x.lat, lon: x.lon }, onEdit: () => logSheet(t, x, false, redraw) }); };
-const readDiary = (t, e, redraw) => readSheet({ title: e.title || 'Tanpa judul', meta: fmt(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (e.time ? ', ' + hm(e.time) : '') + ' · ' + (e.place || t.name), point: e.lat == null ? null : { lat: e.lat, lon: e.lon }, text: e.text, tags: e.tags, photos: e.photos, onEdit: () => diarySheet(t, e, redraw) });
+const readLog = (t, x, redraw) => { const l = t.legs.find(y => y.id === x.leg); readSheet({ title: x.name, meta: stamp(x.at, x.zone) + ' · ' + (l ? l.city : 'Tanpa kota'), text: x.desc, photos: x.photos, link: x.link, point: x.lat == null ? null : { lat: x.lat, lon: x.lon }, onEdit: () => logSheet(t, x, false, redraw) }); };
+const readDiary = (t, e, redraw) => readSheet({ title: e.title || 'Tanpa judul', meta: fmt(e.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (e.time ? ', ' + hm(e.time) : '') + ' · ' + (e.place || t.name), link: e.link, point: e.lat == null ? null : { lat: e.lat, lon: e.lon }, text: e.text, tags: e.tags, photos: e.photos, onEdit: () => diarySheet(t, e, redraw) });
 
 // ---------- Momen: catatan tempat, diary, dan tempat yang dicentang ----------
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';

@@ -7,3 +7,5 @@ Semua data trip tersimpan di perangkat (localStorage). Yang dikirim keluar hanya
 ## Pasang di iPhone
 1. Buka alamat GitHub Pages repo ini di Safari.
 2. Tap Share → Add to Home Screen.
+
+Lokasi yang lupa dicatat bisa diisi belakangan: tempel teks "Bagikan" dari Amap (nama dan link) atau pilih titiknya di peta.

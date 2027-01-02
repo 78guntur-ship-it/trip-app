@@ -339,3 +339,7 @@ main.xp { position: fixed; left: -10000px; top: 0; max-width: none; margin: 0; p
 .xp .xtext { white-space: pre-line; overflow-wrap: anywhere; font: 700 calc(23px * var(--fb) * var(--hs))/1.3 var(--hand); }
 .xp h1, .xp h3, .xp .mtext p { overflow-wrap: anywhere; }
 .xpage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 12px; }
+.pinmap.pick { height: 62dvh; }
+.pkmap { position: absolute; inset: 0; z-index: 0; }
+button.link { border: 0; background: none; padding: 0; min-height: 40px; font: 700 inherit var(--font); color: var(--check); cursor: pointer; }
+.editor .pills { margin-top: 0; }
